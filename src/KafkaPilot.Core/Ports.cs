@@ -1,0 +1,40 @@
+namespace KafkaPilot.Core;
+
+/// <summary>Read-only access to one cluster. Implementations must not commit, create or alter anything.</summary>
+public interface IKafkaReader
+{
+    /// <summary>Cluster id, controller and brokers.</summary>
+    Task<ClusterDescription> DescribeClusterAsync(CancellationToken cancellationToken);
+
+    /// <summary>All topics with partition placement.</summary>
+    Task<IReadOnlyList<TopicDescription>> ListTopicsAsync(CancellationToken cancellationToken);
+
+    /// <summary>Topic configuration as name/value pairs, sensitive values omitted.</summary>
+    Task<IReadOnlyDictionary<string, string?>> GetTopicConfigAsync(string topic, CancellationToken cancellationToken);
+
+    /// <summary>Ids of all consumer groups.</summary>
+    Task<IReadOnlyList<string>> ListConsumerGroupsAsync(CancellationToken cancellationToken);
+
+    /// <summary>State and members of one group.</summary>
+    Task<ConsumerGroup> DescribeConsumerGroupAsync(string groupId, CancellationToken cancellationToken);
+
+    /// <summary>Committed, log start and end offsets for every partition the group commits or is assigned.</summary>
+    Task<IReadOnlyList<PartitionOffsets>> GetGroupOffsetsAsync(string groupId, EndOffsetBasis basis, CancellationToken cancellationToken);
+}
+
+/// <summary>Persisted lag history.</summary>
+public interface ILagHistoryStore
+{
+    /// <summary>Stores one snapshot.</summary>
+    Task SaveAsync(string cluster, GroupLag snapshot, CancellationToken cancellationToken);
+
+    /// <summary>Snapshots taken at or after <paramref name="since"/>, oldest first.</summary>
+    Task<IReadOnlyList<GroupLag>> GetAsync(string cluster, string groupId, DateTimeOffset since, CancellationToken cancellationToken);
+}
+
+/// <summary>Application metrics. Returns null when no monitoring backend has data for the group.</summary>
+public interface IConsumerMetricsSource
+{
+    /// <summary>Measurements for the group over the trailing window.</summary>
+    Task<ConsumerMetrics?> GetAsync(string groupId, TimeSpan window, CancellationToken cancellationToken);
+}

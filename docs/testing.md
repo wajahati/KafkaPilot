@@ -1,0 +1,27 @@
+# Testing guide
+
+```bash
+dotnet test                                  # everything except the end-to-end test
+KAFKAPILOT_E2E=1 dotnet test --project tests/KafkaPilot.Tests.EndToEnd
+```
+
+Docker must be running for the integration and MCP tests: they start real Kafka, PostgreSQL and Prometheus
+containers with Testcontainers (about 1.5 GB of memory on top of anything already running).
+
+| Project | What it covers | Needs |
+|---|---|---|
+| `KafkaPilot.Tests.Unit` | lag classification, trends, assignment decoding, all ten rules, engine, evidence collector, incident report | nothing |
+| `KafkaPilot.Tests.Integration` | the Kafka reader against a real broker (topics, groups, offsets, lag, no auto-created topics, live member assignments, new-protocol groups, unreachable brokers), PostgreSQL persistence and retention, the collector, Prometheus queries fed by the real exporter | Docker |
+| `KafkaPilot.Tests.Mcp` | the real server process over stdio: tool discovery, annotations, invocation, validation errors, rate limiting, and the read-only regression (no tool changes offsets, group state or the group list) | Docker |
+| `KafkaPilot.Tests.EndToEnd` | the Docker lab: normal traffic, a slow consumer, detection from real evidence, an incident report, recovery, and the backlog draining | `KAFKAPILOT_E2E=1`, Docker, about 4 GB; about 1 minute when the lab is already running, up to 10 when it must be built |
+
+## Notes
+
+- **Unit tests use fakes only where the code under test talks to ports** (the evidence collector). Anything that
+  claims to work with Kafka, PostgreSQL, Prometheus or MCP is tested against the real thing.
+- **Linux catches more than macOS.** Three defects in the Kafka client library kill the process through memory
+  corruption. glibc detects some of them reliably and macOS may not, so the CI run on Linux is the real guard. The
+  tests for unreachable brokers exist for that reason.
+- **Authorization errors** are not tested because no authorization exists yet (see [security](security.md)).
+- **TLS and SASL** are not tested.
+- **The end-to-end test resets the lab** (consumer delay, failure rate, traffic) when it finishes, even on failure.

@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 5 * * 1" # weekly end-to-end run
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      # Linux matters here: the Kafka client library defects this project works around kill the
+      # test process on glibc, so a regression is caught on this runner and not on a developer Mac.
+      - run: dotnet build --configuration Release
+      # Unit, integration (Testcontainers: Kafka, PostgreSQL, Prometheus) and MCP tests.
+      # The end-to-end test skips unless KAFKAPILOT_E2E=1.
+      - run: dotnet test --configuration Release --no-build
+
+  end-to-end:
+    name: End-to-end (Docker lab)
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet build --configuration Release
+      - run: dotnet test --configuration Release --no-build --project tests/KafkaPilot.Tests.EndToEnd
+        env:
+          KAFKAPILOT_E2E: "1"
+      - name: Lab logs
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+      - name: Stop the lab
+        if: always()
+        run: ./scripts/lab-down.sh --volumes

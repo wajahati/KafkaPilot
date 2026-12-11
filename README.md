@@ -1,0 +1,134 @@
+# KafkaPilot
+
+An MCP server that lets an AI agent investigate Apache Kafka problems with evidence. Ten deterministic
+diagnostic rules, written in C#, turn Kafka metadata, stored lag history and application metrics into findings
+with evidence, missing evidence, recommended actions and verification steps, and into an incident report. The model
+asks questions and explains; it does not calculate or invent metrics.
+
+**Status: first release (milestone 7 of 7).** Read-only investigation over stdio. Write operations, HTTP transport,
+message inspection, MCP resources and prompts are not built yet: see the [roadmap](docs/roadmap.md).
+
+## Quick start
+
+Requires the .NET 10 SDK and Docker (Docker Desktop set to 6 GB or more).
+
+```bash
+./scripts/lab-up.sh                                              # Kafka x3, PostgreSQL, Prometheus, Grafana, demo apps
+dotnet publish src/KafkaPilot.McpServer -c Release -o artifacts/mcp
+```
+
+The lab uses plaintext listeners and default passwords on 127.0.0.1. It is not a production setup
+([lab guide](docs/lab.md)). Stop it with `./scripts/lab-down.sh`.
+
+## Connect an MCP client
+
+Use the absolute path of the published DLL.
+
+Claude Code:
+
+```bash
+claude mcp add kafkapilot \
+  -e "KafkaPilot__Database__ConnectionString=Host=localhost;Database=kafkapilot;Username=kafkapilot;Password=kafkapilot" \
+  -e "KafkaPilot__Prometheus__Url=http://localhost:9090" \
+  -- dotnet /absolute/path/to/artifacts/mcp/KafkaPilot.McpServer.dll
+```
+
+Clients configured with JSON (Claude Desktop and others):
+
+```json
+{
+  "mcpServers": {
+    "kafkapilot": {
+      "command": "dotnet",
+      "args": ["/absolute/path/to/artifacts/mcp/KafkaPilot.McpServer.dll"],
+      "env": {
+        "KafkaPilot__Kafka__BootstrapServers": "localhost:9092,localhost:9093,localhost:9094",
+        "KafkaPilot__Database__ConnectionString": "Host=localhost;Database=kafkapilot;Username=kafkapilot;Password=kafkapilot",
+        "KafkaPilot__Prometheus__Url": "http://localhost:9090"
+      }
+    }
+  }
+}
+```
+
+The password above is the lab default. Without the database and Prometheus settings the server still works; history
+and application metrics are then reported as evidence gaps.
+
+## Investigate a simulated incident
+
+1. Start the lab and connect a client as above. Everything is healthy: ask *"Run diagnostics for the
+   order-processing consumer group."* and expect no findings.
+2. Break the consumer: `./scripts/simulate.sh slow-consumer` (it now takes 250 ms per order).
+3. Wait about two minutes for history to accumulate, then ask:
+   *"Why is order-processing lag increasing? Generate an incident report."*
+
+The agent calls `run_consumer_group_diagnostics` and `generate_incident_report`. In the lab, the report says
+(numbers vary by run):
+
+```text
+2 finding(s): 0 critical, 2 warning, 0 info. Most severe: ConsumerLagIncreasing - Total lag is growing by 15.95/s.
+
+Warning: ConsumerThroughputBelowIngress (confirmed observation)
+  Consumption (4.02/s) is below the incoming rate (20/s); the backlog cannot drain at this rate.
+  Evidence: ingress 20/s and consumed 4.02/s (lag history); processed 3.96/s,
+            p95 processing latency 487 ms, p95 dependency latency 4.8 ms (application metrics)
+  Why: ... Most processing time is spent in the application itself, not in its dependency.
+```
+
+The conclusion comes from rules over measured data. Kafka alone cannot say where the time goes; the consumer's own
+metrics can.
+
+4. Try other faults and watch different rules fire ([failure simulation](docs/failure-simulation.md)):
+   `database-slowdown` (an inferred dependency bottleneck), `processing-errors`, `hot-partition`, `consumer-crash`.
+5. Recover with `./scripts/simulate.sh recover` and ask again: the backlog drains and the findings clear.
+
+Grafana shows the same incident at http://localhost:3001/d/kafkapilot.
+
+## What you get
+
+| Tool | Purpose |
+|---|---|
+| `get_cluster_health`, `describe_cluster`, `list_brokers` | cluster and broker state |
+| `list_topics`, `describe_topic`, `get_topic_configuration` | topics and partitions |
+| `list_consumer_groups`, `describe_consumer_group` | groups, members, assignments |
+| `analyze_consumer_lag` | per-partition lag; unknown lag is `null`, never zero |
+| `get_consumer_lag_history` | recorded lag with growth, ingress and consumption rates |
+| `analyze_consumer_performance` | throughput, failures, latency, rebalances from the application |
+| `run_consumer_group_diagnostics`, `run_cluster_diagnostics` | the rule engine |
+| `generate_incident_report` | structured and Markdown report, saved to the database |
+
+Full reference: [tools](docs/tools.md), [rules](docs/rules.md).
+
+## Configuration
+
+Environment variables:
+
+| Variable | Default |
+|---|---|
+| `KafkaPilot__Kafka__BootstrapServers` | the local lab |
+| `KafkaPilot__Kafka__Name` | `local`; history is stored under this name, so server and collector must agree |
+| `KafkaPilot__Kafka__RequestTimeout` | `00:00:10` |
+| `KafkaPilot__Kafka__Properties__<librdkafka name>` | none, e.g. `security.protocol`, `sasl.mechanism`, `sasl.username`, `sasl.password`, `ssl.ca.location` |
+| `KafkaPilot__RateLimit__CallsPerMinute` | `120` |
+| `KafkaPilot__Database__ConnectionString` | none (history and saved reports disabled) |
+| `KafkaPilot__Prometheus__Url` | none (application metrics disabled) |
+| `KafkaPilot__History__Interval` / `__Retention` | `00:00:15` / `7.00:00:00` (collector) |
+| `KafkaPilot__Trend__MinSamples` / `__MinSpan` / `__StableRate` | `5` / `00:01:00` / `0.5` offsets per second |
+| `KafkaPilot__Diagnostics__*` | rule thresholds, see [rules](docs/rules.md) |
+
+Keep credentials out of source control. TLS and SASL settings are passed to librdkafka but not yet covered by a test.
+
+## Documentation
+
+- [Architecture](docs/architecture.md) and [decision records](docs/adr/README.md)
+- [Tool reference](docs/tools.md), [diagnostic rules](docs/rules.md), [application metrics](docs/metrics.md)
+- [Lab](docs/lab.md), [failure simulation](docs/failure-simulation.md)
+- [Security guide](docs/security.md), [testing guide](docs/testing.md)
+- [Research on existing Kafka MCP servers and KIP-1318](docs/research.md), [roadmap](docs/roadmap.md)
+
+## Test
+
+```bash
+dotnet build
+dotnet test      # Docker must be running; see docs/testing.md
+```

@@ -1,0 +1,205 @@
+using Confluent.Kafka;
+using Confluent.Kafka.Admin;
+using KafkaPilot.Core;
+using Microsoft.Extensions.Logging;
+using GroupState = KafkaPilot.Core.GroupState;
+using TopicDescription = KafkaPilot.Core.TopicDescription;
+
+namespace KafkaPilot.Infrastructure;
+
+/// <summary>
+/// <see cref="IKafkaReader"/> over the Admin API. Group state comes from the older ListGroups call and
+/// committed offsets from short-lived consumers that never subscribe, assign or commit. The newer
+/// coordinator-based admin calls are avoided on purpose; see docs/architecture.md, "Client library defects".
+/// </summary>
+public sealed class KafkaReader : IKafkaReader, IDisposable
+{
+    private readonly KafkaClusterOptions _options;
+    private readonly ILogger<KafkaReader> _logger;
+    private readonly IAdminClient _admin;
+    private readonly TimeSpan _timeout;
+
+    /// <summary>Creates a reader for one cluster.</summary>
+    public KafkaReader(KafkaClusterOptions options, ILogger<KafkaReader> logger)
+    {
+        _options = options;
+        _logger = logger;
+        _timeout = options.RequestTimeout;
+        var config = new AdminClientConfig(new Dictionary<string, string>(options.Properties))
+        {
+            BootstrapServers = options.BootstrapServers,
+        };
+        // The default handler writes to the console; stdout belongs to MCP.
+        _admin = new AdminClientBuilder(config).SetLogHandler(Log(logger)).Build();
+    }
+
+    /// <inheritdoc />
+    public async Task<ClusterDescription> DescribeClusterAsync(CancellationToken cancellationToken)
+    {
+        var result = await _admin.DescribeClusterAsync(new DescribeClusterOptions { RequestTimeout = _timeout }).WaitAsync(cancellationToken);
+        return new(
+            result.ClusterId,
+            result.Controller?.Id,
+            [.. result.Nodes.OrderBy(n => n.Id).Select(n => new BrokerInfo(n.Id, n.Host, n.Port, n.Rack))]);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<TopicDescription>> ListTopicsAsync(CancellationToken cancellationToken)
+    {
+        var metadata = await GetMetadataAsync(cancellationToken);
+        return [.. metadata.Topics.OrderBy(t => t.Topic, StringComparer.Ordinal).Select(t => new TopicDescription(
+            t.Topic,
+            t.Topic.StartsWith("__", StringComparison.Ordinal),
+            [.. t.Partitions.OrderBy(p => p.PartitionId).Select(p => new PartitionDescription(
+                p.PartitionId, p.Leader < 0 ? null : p.Leader, p.Replicas, p.InSyncReplicas))]))];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, string?>> GetTopicConfigAsync(string topic, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var results = await _admin.DescribeConfigsAsync(
+                [new ConfigResource { Type = ResourceType.Topic, Name = topic }],
+                new DescribeConfigsOptions { RequestTimeout = _timeout }).WaitAsync(cancellationToken);
+            return results[0].Entries.Values
+                .Where(e => !e.IsSensitive)
+                .ToDictionary(e => e.Name, e => (string?)e.Value);
+        }
+        catch (DescribeConfigsException e) when (e.Results.Any(r => r.Error.Code == ErrorCode.UnknownTopicOrPart))
+        {
+            throw new ResourceNotFoundException("Topic", topic);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> ListConsumerGroupsAsync(CancellationToken cancellationToken) =>
+        [.. (await ListGroupsAsync(cancellationToken)).Select(g => g.Group).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+
+    /// <inheritdoc />
+    public async Task<ConsumerGroup> DescribeConsumerGroupAsync(string groupId, CancellationToken cancellationToken)
+    {
+        // Not ListGroup(id): it throws NullReferenceException for an unknown group.
+        var info = (await ListGroupsAsync(cancellationToken)).FirstOrDefault(g => g.Group == groupId)
+            ?? throw new ResourceNotFoundException("Consumer group", groupId);
+        if (info.Error.IsError)
+        {
+            throw new KafkaException(info.Error);
+        }
+
+        // Groups on the new rebalance protocol (KIP-848) are listed as Dead with no members, so their
+        // real state is unknown, not "dead".
+        var state = info.State == "Dead" && string.IsNullOrEmpty(info.ProtocolType)
+            ? GroupState.Unknown
+            : Enum.TryParse<GroupState>(info.State, out var parsed) ? parsed : GroupState.Unknown;
+
+        return new(
+            info.Group,
+            state,
+            string.IsNullOrEmpty(info.Protocol) ? null : info.Protocol,
+            [.. info.Members.Select(m => new GroupMember(
+                m.MemberId, m.ClientId, m.ClientHost, null, ConsumerProtocol.ParseAssignment(m.MemberAssignment)))]);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<PartitionOffsets>> GetGroupOffsetsAsync(string groupId, EndOffsetBasis basis, CancellationToken cancellationToken)
+    {
+        // Throws ResourceNotFoundException for an unknown group, which otherwise looks like "no commits".
+        var group = await DescribeConsumerGroupAsync(groupId, cancellationToken);
+        var metadata = await GetMetadataAsync(cancellationToken);
+        var all = metadata.Topics
+            .Where(t => !t.Topic.StartsWith("__", StringComparison.Ordinal))
+            .SelectMany(t => t.Partitions.Select(p => (Id: new TopicPartitionId(t.Topic, p.PartitionId), HasLeader: p.Leader >= 0)))
+            .ToList();
+
+        // ponytail: asks about every partition of every topic, because there is no call that lists the
+        // topics a group committed to. One request; revisit for clusters with tens of thousands of partitions.
+        var committed = (await CommittedAsync(groupId, [.. all.Select(p => new TopicPartition(p.Id.Topic, p.Id.Partition))], cancellationToken))
+            .Where(o => o.Offset.Value >= 0)
+            .ToDictionary(o => new TopicPartitionId(o.Topic, o.Partition.Value), o => o.Offset.Value);
+
+        // Keep topics the group commits to or is assigned; never-committed partitions of those stay visible.
+        var topics = committed.Keys.Concat(group.Members.SelectMany(m => m.Assignment)).Select(p => p.Topic).ToHashSet(StringComparer.Ordinal);
+        var partitions = all.Where(p => topics.Contains(p.Id.Topic)).ToList();
+        // Leaderless partitions would stall the whole request until it times out.
+        var readable = partitions.Where(p => p.HasLeader).Select(p => p.Id).ToList();
+
+        var logStart = await ListOffsetsAsync(readable, OffsetSpec.Earliest(), basis, cancellationToken);
+        var end = await ListOffsetsAsync(readable, OffsetSpec.Latest(), basis, cancellationToken);
+
+        return [.. partitions.Select(p => p.Id)
+            .OrderBy(p => p.Topic, StringComparer.Ordinal).ThenBy(p => p.Partition)
+            .Select(id => new PartitionOffsets(id, Find(committed, id), Find(logStart, id), Find(end, id)))];
+
+        static long? Find(Dictionary<TopicPartitionId, long> offsets, TopicPartitionId id) =>
+            offsets.TryGetValue(id, out var offset) ? offset : null;
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => _admin.Dispose();
+
+    private static Action<IClient, LogMessage> Log(ILogger logger) =>
+        (_, m) => logger.Log((LogLevel)m.LevelAs(LogLevelType.MicrosoftExtensionsLogging), "{Facility}: {Message}", m.Facility, m.Message);
+
+    // Not ListGroupsAsync/ListConsumerGroupsAsync: in Confluent.Kafka 2.16.0 that one frees result errors
+    // twice and kills the process when a broker does not answer (confluent-kafka-dotnet issue 2691).
+    private async Task<List<GroupInfo>> ListGroupsAsync(CancellationToken cancellationToken) =>
+        [.. (await Task.Run(() => _admin.ListGroups(_timeout), cancellationToken).WaitAsync(cancellationToken))
+            .Where(g => g.ProtocolType is "consumer" or "" or null)];
+
+    // The consumer uses the inspected group's id only so the broker answers for that group. It never
+    // subscribes or assigns, so it cannot join, and auto commit is off, so it cannot commit.
+    private Task<List<TopicPartitionOffset>> CommittedAsync(string groupId, List<TopicPartition> partitions, CancellationToken cancellationToken) =>
+        Task.Run(() =>
+        {
+            var config = new ConsumerConfig(new Dictionary<string, string>(_options.Properties))
+            {
+                BootstrapServers = _options.BootstrapServers,
+                GroupId = groupId,
+                EnableAutoCommit = false,
+                EnableAutoOffsetStore = false,
+            };
+            using var consumer = new ConsumerBuilder<Ignore, Ignore>(config).SetLogHandler(Log(_logger)).Build();
+            return consumer.Committed(partitions, _timeout);
+        }, cancellationToken).WaitAsync(cancellationToken);
+
+    // Asks for all topics: naming one can auto-create it on brokers that allow that.
+    private Task<Metadata> GetMetadataAsync(CancellationToken cancellationToken) =>
+        Task.Run(() => _admin.GetMetadata(_timeout), cancellationToken).WaitAsync(cancellationToken);
+
+    /// <summary>Offsets for the partitions that answered; failed ones are absent.</summary>
+    private async Task<Dictionary<TopicPartitionId, long>> ListOffsetsAsync(
+        List<TopicPartitionId> partitions, OffsetSpec spec, EndOffsetBasis basis, CancellationToken cancellationToken)
+    {
+        if (partitions.Count == 0)
+        {
+            return [];
+        }
+
+        var request = partitions.Select(p => new TopicPartitionOffsetSpec
+        {
+            TopicPartition = new TopicPartition(p.Topic, p.Partition),
+            OffsetSpec = spec,
+        });
+        var options = new ListOffsetsOptions
+        {
+            RequestTimeout = _timeout,
+            IsolationLevel = basis == EndOffsetBasis.LastStableOffset ? IsolationLevel.ReadCommitted : IsolationLevel.ReadUncommitted,
+        };
+
+        List<ListOffsetsResultInfo> infos;
+        try
+        {
+            infos = (await _admin.ListOffsetsAsync(request, options).WaitAsync(cancellationToken)).ResultInfos;
+        }
+        catch (ListOffsetsException e)
+        {
+            infos = e.Result.ResultInfos;
+        }
+
+        return infos
+            .Select(i => i.TopicPartitionOffsetError)
+            .Where(o => !o.Error.IsError && o.Offset.Value >= 0)
+            .ToDictionary(o => new TopicPartitionId(o.Topic, o.Partition.Value), o => o.Offset.Value);
+    }
+}

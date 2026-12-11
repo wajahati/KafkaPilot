@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\KafkaPilot.Core\KafkaPilot.Core.csproj" />
+    <ProjectReference Include="..\KafkaPilot.Diagnostics\KafkaPilot.Diagnostics.csproj" />
+    <ProjectReference Include="..\KafkaPilot.Infrastructure\KafkaPilot.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+  </ItemGroup>
+
+</Project>
