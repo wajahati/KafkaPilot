@@ -126,6 +126,14 @@ Keep credentials out of source control. TLS and SASL settings are passed to libr
 - [Security guide](docs/security.md), [testing guide](docs/testing.md)
 - [Research on existing Kafka MCP servers and KIP-1318](docs/research.md), [roadmap](docs/roadmap.md)
 
+## License
+
+Apache License 2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)). It is the licence of Apache Kafka, of the Confluent Kafka
+client libraries and of the official MCP SDKs, and every dependency used here is compatible with it.
+
+Apache Kafka is a trademark of the Apache Software Foundation. KafkaPilot is an independent project; it is not
+affiliated with or endorsed by the Apache Software Foundation.
+
 ## Test
 
 ```bash

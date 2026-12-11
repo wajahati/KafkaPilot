@@ -6,6 +6,13 @@ Three-broker lab, MCP server over stdio, cluster health, topics, consumer groups
 unknowns, stored lag history and trends, application metrics, ten deterministic rules, incident reports, fault
 injection, automated tests including an end-to-end test, CI.
 
+## Before making the repository public
+
+| Item | Notes |
+|---|---|
+| Decide on the project name | The Apache Software Foundation's trademark FAQ says its project names may not be used in "the primary or secondary branding of any third party product" and lists "confusingly similar software product names" as likely infringement. "KafkaPilot" contains "Kafka". The FAQ does not say whether bare "Kafka" is itself a registered mark, and I could not verify how the ASF treats this name. Options: rename, or ask trademarks@apache.org. Descriptive use such as "for Apache Kafka" with an attribution is the pattern the ASF describes as acceptable |
+| Licence | Apache-2.0, added. Grafana (AGPL-3.0) is only pulled as an unmodified Docker image by the lab and is not bundled or modified; this has not been legally reviewed |
+
 ## Next
 
 | Item | Notes |
