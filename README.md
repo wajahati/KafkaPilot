@@ -5,8 +5,8 @@ diagnostic rules, written in C#, turn Kafka metadata, stored lag history and app
 with evidence, missing evidence, recommended actions and verification steps, and into an incident report. The model
 asks questions and explains; it does not calculate or invent metrics.
 
-**Status: first release (milestone 7 of 7).** Read-only investigation over stdio. Write operations, HTTP transport,
-message inspection, MCP resources and prompts are not built yet: see the [roadmap](docs/roadmap.md).
+**Status: first release plus the full read-only MCP surface:** 25 tools, 8 resources and 7 prompts over stdio.
+Message inspection, HTTP transport, authorization and write operations are not built yet: see the [roadmap](docs/roadmap.md).
 
 ## Quick start
 
@@ -86,18 +86,16 @@ Grafana shows the same incident at http://localhost:3001/d/kafkapilot.
 
 ## What you get
 
-| Tool | Purpose |
+| Area | Tools |
 |---|---|
-| `get_cluster_health`, `describe_cluster`, `list_brokers` | cluster and broker state |
-| `list_topics`, `describe_topic`, `get_topic_configuration` | topics and partitions |
-| `list_consumer_groups`, `describe_consumer_group` | groups, members, assignments |
-| `analyze_consumer_lag` | per-partition lag; unknown lag is `null`, never zero |
-| `get_consumer_lag_history` | recorded lag with growth, ingress and consumption rates |
-| `analyze_consumer_performance` | throughput, failures, latency, rebalances from the application |
-| `run_consumer_group_diagnostics`, `run_cluster_diagnostics` | the rule engine |
-| `generate_incident_report` | structured and Markdown report, saved to the database |
+| Cluster | `get_cluster_health`, `describe_cluster`, `list_brokers`, `get_broker_details`, `get_cluster_metrics` |
+| Topics and partitions | `list_topics`, `describe_topic`, `get_topic_configuration`, `get_partition_details`, `get_partition_distribution`, `audit_topic_durability` |
+| Consumer groups | `list_consumer_groups`, `describe_consumer_group`, `get_consumer_assignments`, `get_consumer_offsets`, `analyze_consumer_lag`, `get_consumer_lag_history`, `analyze_consumer_performance` |
+| Diagnostics | `run_consumer_group_diagnostics`, `run_cluster_diagnostics`, `run_topic_diagnostics`, `run_partition_diagnostics`, `analyze_rebalance_events`, `analyze_processing_bottlenecks`, `check_replay_readiness`, `generate_incident_report` |
 
-Full reference: [tools](docs/tools.md), [rules](docs/rules.md).
+Also 8 [resources](docs/resources.md) (cluster, topics, groups, latest diagnostics, rules, Kafka operations notes) and
+7 [prompts](docs/prompts.md) (investigate lag, cluster health, imbalance, failures, rebalances; review durability;
+prepare an incident report). Full reference: [tools](docs/tools.md), [rules](docs/rules.md).
 
 ## Configuration
 
@@ -121,7 +119,7 @@ Keep credentials out of source control. TLS and SASL settings are passed to libr
 ## Documentation
 
 - [Architecture](docs/architecture.md) and [decision records](docs/adr/README.md)
-- [Tool reference](docs/tools.md), [diagnostic rules](docs/rules.md), [application metrics](docs/metrics.md)
+- [Tools](docs/tools.md), [resources](docs/resources.md), [prompts](docs/prompts.md), [diagnostic rules](docs/rules.md), [application metrics](docs/metrics.md)
 - [Lab](docs/lab.md), [failure simulation](docs/failure-simulation.md)
 - [Security guide](docs/security.md), [testing guide](docs/testing.md)
 - [Research on existing Kafka MCP servers and KIP-1318](docs/research.md), [roadmap](docs/roadmap.md)

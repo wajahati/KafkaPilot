@@ -64,7 +64,10 @@ builder.Services.AddMcpServer()
     .WithTools<KafkaTools>(json)
     .WithTools<HistoryTools>(json)
     .WithTools<PerformanceTools>(json)
-    .WithTools<DiagnosticsTools>(json);
+    .WithTools<DiagnosticsTools>(json)
+    .WithTools<InspectionTools>(json)
+    .WithResources<KafkaPilotResources>()
+    .WithPrompts<KafkaPilotPrompts>();
 
 // The guard needs services, so it is attached once they exist.
 builder.Services.AddOptions<ModelContextProtocol.Server.McpServerOptions>()

@@ -21,6 +21,8 @@ public class CollectorTests
             Task.FromResult<IReadOnlyList<TopicDescription>>([new("orders", false, [new(0, 1, [1], [1])]), new("other", false, [])]);
         public Task<IReadOnlyDictionary<string, string?>> GetTopicConfigAsync(string topic, CancellationToken ct) =>
             Task.FromResult(config?.Invoke(topic) ?? new Dictionary<string, string?> { ["retention.ms"] = "600000" });
+        public Task<IReadOnlyList<PartitionOffsets>> GetTopicOffsetsAsync(string topic, EndOffsetBasis basis, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<PartitionOffsets>>([new(new(topic, 0), null, 0, 100)]);
         public Task<IReadOnlyList<string>> ListConsumerGroupsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>(["g"]);
         public Task<ConsumerGroup> DescribeConsumerGroupAsync(string groupId, CancellationToken ct) =>
             Task.FromResult(new ConsumerGroup(groupId, GroupState.Stable, null, [new("m", "c", "h", null, [])]));
@@ -112,5 +114,17 @@ public class CollectorTests
         Assert.Equal(2, context.Topics.Count);
         Assert.Null(context.Group);
         Assert.Single(gaps);
+    }
+
+    [Fact]
+    public async Task Topic_and_partition_evidence_is_scoped_and_missing_ones_are_not_found()
+    {
+        var (topicContext, _) = await Collector().CollectTopicAsync("orders", null, Ct);
+        var (partitionContext, _) = await Collector().CollectTopicAsync("orders", 0, Ct);
+
+        Assert.Equal(["orders"], topicContext.Topics.Select(t => t.Name));
+        Assert.Single(partitionContext.Topics[0].Partitions);
+        await Assert.ThrowsAsync<ResourceNotFoundException>(() => Collector().CollectTopicAsync("nope", null, Ct));
+        await Assert.ThrowsAsync<ResourceNotFoundException>(() => Collector().CollectTopicAsync("orders", 7, Ct));
     }
 }

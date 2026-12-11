@@ -90,9 +90,12 @@ public class ToolTests(ServerFixture server) : IClassFixture<ServerFixture>
         var tools = await server.Client.ListToolsAsync(cancellationToken: Ct);
 
         Assert.Equal(
-            ["analyze_consumer_lag", "analyze_consumer_performance", "describe_cluster", "describe_consumer_group", "describe_topic",
-             "generate_incident_report", "get_cluster_health", "get_consumer_lag_history", "get_topic_configuration", "list_brokers",
-             "list_consumer_groups", "list_topics", "run_cluster_diagnostics", "run_consumer_group_diagnostics"],
+            ["analyze_consumer_lag", "analyze_consumer_performance", "analyze_processing_bottlenecks", "analyze_rebalance_events",
+             "audit_topic_durability", "check_replay_readiness", "describe_cluster", "describe_consumer_group", "describe_topic",
+             "generate_incident_report", "get_broker_details", "get_cluster_health", "get_cluster_metrics", "get_consumer_assignments",
+             "get_consumer_lag_history", "get_consumer_offsets", "get_partition_details", "get_partition_distribution",
+             "get_topic_configuration", "list_brokers", "list_consumer_groups", "list_topics", "run_cluster_diagnostics",
+             "run_consumer_group_diagnostics", "run_partition_diagnostics", "run_topic_diagnostics"],
             tools.Select(t => t.Name).Order());
         // Only the incident report writes, and only to KafkaPilot's own database.
         Assert.All(tools.Where(t => t.Name != "generate_incident_report"), t => Assert.True(t.ProtocolTool.Annotations?.ReadOnlyHint));
@@ -178,6 +181,10 @@ public class ToolTests(ServerFixture server) : IClassFixture<ServerFixture>
             ("get_consumer_lag_history", [("groupId", "workers")]),
             ("run_consumer_group_diagnostics", [("groupId", "workers")]), ("run_cluster_diagnostics", []),
             ("generate_incident_report", [("groupId", "workers")]),
+            ("get_cluster_metrics", []), ("get_partition_distribution", []), ("audit_topic_durability", [("topic", "events")]),
+            ("get_partition_details", [("topic", "events"), ("partition", 0)]), ("get_consumer_assignments", [("groupId", "workers")]),
+            ("get_consumer_offsets", [("groupId", "workers")]), ("run_topic_diagnostics", [("topic", "events")]),
+            ("analyze_processing_bottlenecks", [("groupId", "workers")]), ("check_replay_readiness", [("groupId", "workers")]),
         })
         {
             Assert.True((await Call(tool, arguments)).IsError != true, tool);
@@ -196,6 +203,64 @@ public class ToolTests(ServerFixture server) : IClassFixture<ServerFixture>
             var groups = admin.ListGroups(TimeSpan.FromSeconds(10)).Select(g => $"{g.Group}/{g.State}/{g.Members.Count}").Order().ToList();
             return (offsets, groups);
         }
+    }
+
+    [Fact]
+    public async Task Partition_and_durability_tools_report_real_broker_facts()
+    {
+        var partition = (await Call("get_partition_details", ("topic", "events"), ("partition", 0))).StructuredContent!.Value;
+        Assert.Equal((0L, 5L, 5L), (partition.GetProperty("logStartOffset").GetInt64(), partition.GetProperty("endOffset").GetInt64(), partition.GetProperty("retainedOffsets").GetInt64()));
+        Assert.True(partition.GetProperty("leaderIsPreferred").GetBoolean());
+
+        // The test broker is a single node, so the topic really has replication factor 1.
+        var audit = (await Call("audit_topic_durability", ("topic", "events"))).StructuredContent!.Value;
+        Assert.Contains(audit.GetProperty("flags").EnumerateArray(), f => f.GetProperty("check").GetString() == "replication" && f.GetProperty("severity").GetString() == "Critical");
+
+        var distribution = (await Call("get_partition_distribution")).StructuredContent!.Value;
+        Assert.Equal(1, distribution.GetProperty("brokers").GetArrayLength());
+
+        var broker = (await Call("get_broker_details", ("brokerId", distribution.GetProperty("brokers")[0].GetProperty("brokerId").GetInt32()))).StructuredContent!.Value;
+        Assert.True(broker.GetProperty("inMembership").GetBoolean());
+        Assert.Contains("events", broker.GetProperty("topics").EnumerateArray().Select(t => t.GetString()));
+    }
+
+    [Fact]
+    public async Task Group_tools_return_assignments_offsets_and_scoped_findings()
+    {
+        var assignments = (await Call("get_consumer_assignments", ("groupId", "workers"))).StructuredContent!.Value;
+        Assert.Equal(0, assignments.GetProperty("members").GetArrayLength());
+
+        var offsets = (await Call("get_consumer_offsets", ("groupId", "workers"))).StructuredContent!.Value;
+        Assert.Equal(3, offsets.GetProperty("partitions")[0].GetProperty("lag").GetInt64());
+
+        // Rebalance history needs application metrics, which this server has none of: a gap, never "no rebalances".
+        var rebalances = (await Call("analyze_rebalance_events", ("groupId", "workers"))).StructuredContent!.Value;
+        Assert.Empty(rebalances.GetProperty("findings").EnumerateArray());
+        Assert.Contains(rebalances.GetProperty("evidenceGaps").EnumerateArray(), g => g.GetString()!.Contains("Application metrics are not configured"));
+    }
+
+    [Theory]
+    [InlineData("get_broker_details", "brokerId", 9999, "Broker '9999' was not found")]
+    [InlineData("get_partition_details", "topic", "events", "was not found")]
+    public async Task New_tools_reject_unknown_ids_clearly(string tool, string name, object value, string expected)
+    {
+        var arguments = tool == "get_partition_details" ? new (string, object?)[] { (name, value), ("partition", 99) } : [(name, value)];
+        var result = await Call(tool, arguments);
+
+        Assert.True(result.IsError);
+        Assert.Contains(expected, Text(result));
+    }
+
+    [Fact]
+    public async Task Topic_diagnostics_run_on_a_real_topic_and_not_found_is_reported()
+    {
+        var ok = await Call("run_topic_diagnostics", ("topic", "events"));
+        Assert.True(ok.IsError != true, Text(ok));
+        Assert.Empty(ok.StructuredContent!.Value.GetProperty("findings").EnumerateArray());
+
+        var missing = await Call("run_partition_diagnostics", ("topic", "events"), ("partition", 5));
+        Assert.True(missing.IsError);
+        Assert.Contains("was not found", Text(missing));
     }
 
     [Fact]
@@ -226,5 +291,119 @@ public class ToolTests(ServerFixture server) : IClassFixture<ServerFixture>
 
         Assert.True(result.IsError);
         Assert.Contains(expected, Text(result));
+    }
+
+    // Resources
+
+    private async Task<string> ReadAsync(string uri)
+    {
+        var result = await server.Client.ReadResourceAsync(new Uri(uri), cancellationToken: Ct);
+        return Assert.IsType<TextResourceContents>(Assert.Single(result.Contents)).Text;
+    }
+
+    [Fact]
+    public async Task Lists_the_eight_resources()
+    {
+        var resources = await server.Client.ListResourcesAsync(cancellationToken: Ct);
+
+        Assert.Equal(
+            ["kafkapilot://cluster/health", "kafkapilot://cluster/metadata", "kafkapilot://clusters", "kafkapilot://consumer-groups",
+             "kafkapilot://diagnostics/latest", "kafkapilot://docs/kafka-operations", "kafkapilot://rules", "kafkapilot://topics"],
+            resources.Select(r => r.Uri).Order());
+    }
+
+    [Fact]
+    public async Task Cluster_resources_describe_the_real_cluster_and_never_leak_credentials()
+    {
+        using var clusters = JsonDocument.Parse(await ReadAsync("kafkapilot://clusters"));
+        var cluster = clusters.RootElement[0];
+        Assert.True(cluster.GetProperty("lagHistory").GetBoolean());
+        Assert.False(cluster.GetProperty("applicationMetrics").GetBoolean());
+        Assert.DoesNotContain("Password", cluster.GetRawText());
+
+        using var health = JsonDocument.Parse(await ReadAsync("kafkapilot://cluster/health"));
+        Assert.Equal("Healthy", health.RootElement.GetProperty("status").GetString());
+
+        using var topics = JsonDocument.Parse(await ReadAsync("kafkapilot://topics"));
+        Assert.Contains(topics.RootElement.EnumerateArray(), t => t.GetProperty("name").GetString() == "events");
+
+        using var groups = JsonDocument.Parse(await ReadAsync("kafkapilot://consumer-groups"));
+        Assert.Contains(groups.RootElement.GetProperty("groups").EnumerateArray(), g => g.GetProperty("groupId").GetString() == "workers");
+
+        using var metadata = JsonDocument.Parse(await ReadAsync("kafkapilot://cluster/metadata"));
+        Assert.Equal(1, metadata.RootElement.GetProperty("brokers").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Rules_and_operations_documents_are_served_with_current_thresholds()
+    {
+        var rules = await ReadAsync("kafkapilot://rules");
+        Assert.Contains("ConsumerGroupInactive", rules);
+        Assert.Contains("Thresholds in effect", rules);
+        Assert.Contains("\"imbalanceRatio\": 3", rules);
+
+        var operations = await ReadAsync("kafkapilot://docs/kafka-operations");
+        Assert.Contains("A partition with no committed offset has **unknown** lag", operations);
+    }
+
+    [Fact]
+    public async Task Latest_diagnostics_lists_saved_runs()
+    {
+        await Call("generate_incident_report", ("groupId", "workers"));
+
+        using var latest = JsonDocument.Parse(await ReadAsync("kafkapilot://diagnostics/latest"));
+
+        var run = latest.RootElement.GetProperty("runs")[0];
+        Assert.Equal("workers", run.GetProperty("scopeName").GetString());
+        Assert.Contains("ConsumerGroupInactive", run.GetProperty("ruleIds").EnumerateArray().Select(r => r.GetString()));
+    }
+
+    // Prompts
+
+    private static readonly Dictionary<string, Dictionary<string, object?>> PromptArguments = new()
+    {
+        ["investigate_consumer_lag"] = new() { ["groupId"] = "workers" },
+        ["investigate_cluster_health"] = new(),
+        ["investigate_partition_imbalance"] = new() { ["groupId"] = "workers" },
+        ["investigate_message_failures"] = new() { ["groupId"] = "workers" },
+        ["investigate_consumer_rebalances"] = new() { ["groupId"] = "workers" },
+        ["review_topic_durability"] = new() { ["topic"] = "events" },
+        ["prepare_kafka_incident_report"] = new() { ["groupId"] = "workers" },
+    };
+
+    [Fact]
+    public async Task Lists_the_seven_prompts()
+    {
+        var prompts = await server.Client.ListPromptsAsync(cancellationToken: Ct);
+
+        Assert.Equal(PromptArguments.Keys.Order(), prompts.Select(p => p.Name).Order());
+    }
+
+    [Fact]
+    public async Task Every_prompt_renders_with_its_arguments_and_only_names_real_tools()
+    {
+        var tools = (await server.Client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name).ToHashSet();
+
+        foreach (var (name, arguments) in PromptArguments)
+        {
+            var result = await server.Client.GetPromptAsync(name, arguments, cancellationToken: Ct);
+            var text = string.Concat(result.Messages.Select(m => Assert.IsType<TextContentBlock>(m.Content).Text));
+
+            Assert.Contains(arguments.Values.FirstOrDefault()?.ToString() ?? "cluster", text);
+            Assert.Contains("Do not estimate", text);
+            var mentioned = System.Text.RegularExpressions.Regex.Matches(text, "`([a-z_]+)`").Select(m => m.Groups[1].Value).ToList();
+            Assert.NotEmpty(mentioned);
+            Assert.All(mentioned, tool => Assert.True(tools.Contains(tool), $"prompt {name} names unknown tool {tool}"));
+        }
+    }
+
+    [Fact]
+    public async Task Prompt_arguments_are_required_when_the_prompt_needs_them()
+    {
+        var prompts = await server.Client.ListPromptsAsync(cancellationToken: Ct);
+
+        var lag = prompts.Single(p => p.Name == "investigate_consumer_lag").ProtocolPrompt.Arguments!;
+        Assert.True(lag.Single(a => a.Name == "groupId").Required);
+        Assert.NotEqual(true, lag.Single(a => a.Name == "minutes").Required);
     }
 }

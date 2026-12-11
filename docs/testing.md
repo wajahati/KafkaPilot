@@ -12,7 +12,7 @@ containers with Testcontainers (about 1.5 GB of memory on top of anything alread
 |---|---|---|
 | `KafkaPilot.Tests.Unit` | lag classification, trends, assignment decoding, all ten rules, engine, evidence collector, incident report | nothing |
 | `KafkaPilot.Tests.Integration` | the Kafka reader against a real broker (topics, groups, offsets, lag, no auto-created topics, live member assignments, new-protocol groups, unreachable brokers), PostgreSQL persistence and retention, the collector, Prometheus queries fed by the real exporter | Docker |
-| `KafkaPilot.Tests.Mcp` | the real server process over stdio: tool discovery, annotations, invocation, validation errors, rate limiting, and the read-only regression (no tool changes offsets, group state or the group list) | Docker |
+| `KafkaPilot.Tests.Mcp` | the real server process over stdio: discovery and invocation of every tool, resource and prompt, annotations, validation errors, rate limiting, prompts naming only real tools, and the read-only regression (no tool changes offsets, group state or the group list) | Docker |
 | `KafkaPilot.Tests.EndToEnd` | the Docker lab: normal traffic, a slow consumer, detection from real evidence, an incident report, recovery, and the backlog draining | `KAFKAPILOT_E2E=1`, Docker, about 4 GB; about 1 minute when the lab is already running, up to 10 when it must be built |
 
 ## Notes

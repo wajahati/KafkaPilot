@@ -18,6 +18,9 @@ public interface IKafkaReader
     /// <summary>State and members of one group.</summary>
     Task<ConsumerGroup> DescribeConsumerGroupAsync(string groupId, CancellationToken cancellationToken);
 
+    /// <summary>Log start and end offsets of every readable partition of a topic; <see cref="PartitionOffsets.Committed"/> is null.</summary>
+    Task<IReadOnlyList<PartitionOffsets>> GetTopicOffsetsAsync(string topic, EndOffsetBasis basis, CancellationToken cancellationToken);
+
     /// <summary>Committed, log start and end offsets for every partition the group commits or is assigned.</summary>
     Task<IReadOnlyList<PartitionOffsets>> GetGroupOffsetsAsync(string groupId, EndOffsetBasis basis, CancellationToken cancellationToken);
 }

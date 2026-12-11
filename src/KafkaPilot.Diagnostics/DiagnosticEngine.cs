@@ -51,10 +51,10 @@ public sealed class DiagnosticEngine(IEnumerable<IDiagnosticRule> rules)
         new ReplayRetentionRisk(options),
     ]);
 
-    /// <summary>Evaluates every rule; findings are ordered most severe first.</summary>
-    public DiagnosticReport Run(DiagnosticContext context, IReadOnlyList<string> evidenceGaps)
+    /// <summary>Evaluates the rules (all, or only those named); findings are ordered most severe first.</summary>
+    public DiagnosticReport Run(DiagnosticContext context, IReadOnlyList<string> evidenceGaps, IReadOnlySet<string>? onlyRules = null)
     {
-        var findings = rules.SelectMany(r => r.Evaluate(context))
+        var findings = rules.Where(r => onlyRules is null || onlyRules.Contains(r.Id)).SelectMany(r => r.Evaluate(context))
             .OrderByDescending(f => f.Severity).ThenBy(f => f.RuleId, StringComparer.Ordinal)
             .ToList();
         return new(context.Group is null ? "cluster" : "consumer_group", context.Group?.GroupId, findings, evidenceGaps, context.CollectedAt);

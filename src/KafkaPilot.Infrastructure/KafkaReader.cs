@@ -136,6 +136,18 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<PartitionOffsets>> GetTopicOffsetsAsync(string topic, EndOffsetBasis basis, CancellationToken cancellationToken)
+    {
+        var metadata = await GetMetadataAsync(cancellationToken);
+        var found = metadata.Topics.FirstOrDefault(t => t.Topic == topic) ?? throw new ResourceNotFoundException("Topic", topic);
+        var partitions = found.Partitions.Select(p => (Id: new TopicPartitionId(topic, p.PartitionId), HasLeader: p.Leader >= 0)).OrderBy(p => p.Id.Partition).ToList();
+        var readable = partitions.Where(p => p.HasLeader).Select(p => p.Id).ToList();
+        var logStart = await ListOffsetsAsync(readable, OffsetSpec.Earliest(), basis, cancellationToken);
+        var end = await ListOffsetsAsync(readable, OffsetSpec.Latest(), basis, cancellationToken);
+        return [.. partitions.Select(p => new PartitionOffsets(p.Id, null, logStart.TryGetValue(p.Id, out var s) ? s : null, end.TryGetValue(p.Id, out var e) ? e : null))];
+    }
+
+    /// <inheritdoc />
     public void Dispose() => _admin.Dispose();
 
     private static Action<IClient, LogMessage> Log(ILogger logger) =>

@@ -47,6 +47,26 @@ public sealed class EvidenceCollector(
         return (new(clusterInfo, topics, group, lag, groupTrend, appMetrics, window, retention, now), gaps);
     }
 
+    /// <summary>Evidence about one topic, or one partition of it.</summary>
+    public async Task<(DiagnosticContext Context, IReadOnlyList<string> Gaps)> CollectTopicAsync(string topic, int? partition, CancellationToken cancellationToken)
+    {
+        var now = clock.GetUtcNow();
+        var clusterInfo = await kafka.DescribeClusterAsync(cancellationToken);
+        var found = (await kafka.ListTopicsAsync(cancellationToken)).FirstOrDefault(t => t.Name == topic)
+            ?? throw new ResourceNotFoundException("Topic", topic);
+        if (partition is { } p)
+        {
+            found = found with { Partitions = [.. found.Partitions.Where(x => x.Partition == p)] };
+            if (found.Partitions.Count == 0)
+            {
+                throw new ResourceNotFoundException("Partition", $"{topic}[{p}]");
+            }
+        }
+
+        List<string> gaps = ["Broker-level metrics (ISR shrink and expand rates, throughput) are not collected yet."];
+        return (new(clusterInfo, [found], null, null, null, null, TimeSpan.Zero, new Dictionary<string, long?>(), now), gaps);
+    }
+
     /// <summary>Evidence about brokers and every topic.</summary>
     public async Task<(DiagnosticContext Context, IReadOnlyList<string> Gaps)> CollectClusterAsync(CancellationToken cancellationToken)
     {

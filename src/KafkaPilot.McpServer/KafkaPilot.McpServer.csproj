@@ -18,4 +18,9 @@
     <PackageReference Include="System.Threading.RateLimiting" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="../../docs/rules.md" LogicalName="rules.md" />
+    <EmbeddedResource Include="../../docs/kafka-operations.md" LogicalName="kafka-operations.md" />
+  </ItemGroup>
+
 </Project>

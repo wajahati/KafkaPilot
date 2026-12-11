@@ -52,6 +52,20 @@ public sealed class DiagnosticStore(IDbContextFactory<HistoryDbContext> contexts
         return (run.Id, run.Report?.Id);
     }
 
+    /// <summary>A saved run, without its findings.</summary>
+    public sealed record RunSummary(long Id, string ScopeKind, string? ScopeName, DateTimeOffset CollectedAt, string? MaxSeverity, int FindingCount, IReadOnlyList<string> RuleIds, long? ReportId);
+
+    /// <summary>The most recent runs of a cluster, newest first.</summary>
+    public async Task<IReadOnlyList<RunSummary>> LatestAsync(string cluster, int count, CancellationToken cancellationToken)
+    {
+        await using var db = await contexts.CreateDbContextAsync(cancellationToken);
+        var runs = await db.DiagnosticRuns.AsNoTracking().Where(r => r.Cluster == cluster)
+            .OrderByDescending(r => r.CollectedAt).ThenByDescending(r => r.Id).Take(count)
+            .Select(r => new { r.Id, r.ScopeKind, r.ScopeName, r.CollectedAt, r.MaxSeverity, r.FindingCount, Rules = r.Findings.Select(f => f.RuleId).ToList(), ReportId = r.Report == null ? (long?)null : r.Report.Id })
+            .ToListAsync(cancellationToken);
+        return [.. runs.Select(r => new RunSummary(r.Id, r.ScopeKind, r.ScopeName, r.CollectedAt, r.MaxSeverity, r.FindingCount, r.Rules, r.ReportId))];
+    }
+
     /// <summary>Deletes runs older than <paramref name="cutoff"/>; findings and reports go with them.</summary>
     public async Task<int> PruneAsync(DateTimeOffset cutoff, CancellationToken cancellationToken)
     {

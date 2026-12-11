@@ -126,6 +126,17 @@ public class KafkaReaderTests(KafkaFixture kafka) : IClassFixture<KafkaFixture>
     }
 
     [Fact]
+    public async Task Reads_topic_offsets_without_any_group_and_reports_a_missing_topic()
+    {
+        var offsets = await kafka.Reader.GetTopicOffsetsAsync(KafkaFixture.Topic, EndOffsetBasis.HighWatermark, Ct);
+
+        Assert.Equal([(0, 0L, 10L), (1, 0L, 10L)], offsets.Select(o => (o.Id.Partition, o.LogStart!.Value, o.End!.Value)));
+        Assert.All(offsets, o => Assert.Null(o.Committed));
+        await Assert.ThrowsAsync<ResourceNotFoundException>(() => kafka.Reader.GetTopicOffsetsAsync("no-such-topic", EndOffsetBasis.HighWatermark, Ct));
+        Assert.DoesNotContain(await kafka.Reader.ListTopicsAsync(Ct), t => t.Name == "no-such-topic");
+    }
+
+    [Fact]
     public async Task Describes_live_members_with_their_decoded_assignment()
     {
         using var consumer = new ConsumerBuilder<Ignore, Ignore>(new ConsumerConfig
