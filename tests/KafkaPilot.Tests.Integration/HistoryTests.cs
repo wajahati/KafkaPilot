@@ -88,7 +88,7 @@ public class HistoryTests(PostgresFixture postgres, KafkaFixture kafka) : IClass
     public async Task Collector_records_real_group_lag()
     {
         var store = new LagHistoryStore(postgres);
-        using var collector = new LagCollector(kafka.Reader, store, new DiagnosticStore(postgres), new KafkaClusterOptions { Name = "it" },
+        using var collector = new LagCollector(kafka.Reader, store, new DiagnosticStore(postgres), new AuditStore(postgres), new KafkaClusterOptions { Name = "it" },
             new HistoryOptions(), TimeProvider.System, NullLogger<LagCollector>.Instance);
 
         await collector.CollectOnceAsync(Ct);

@@ -22,6 +22,7 @@ builder.Services.AddDbContextFactory<HistoryDbContext>(o => o.UseNpgsql(database
 builder.Services.AddSingleton<LagHistoryStore>();
 builder.Services.AddSingleton<ILagHistoryStore>(services => services.GetRequiredService<LagHistoryStore>());
 builder.Services.AddSingleton<DiagnosticStore>();
+builder.Services.AddSingleton<AuditStore>();
 if (builder.Configuration["KafkaPilot:Prometheus:Url"] is { Length: > 0 } prometheus)
 {
     builder.Services.AddSingleton<IConsumerMetricsSource>(new PrometheusMetricsSource(

@@ -4,6 +4,7 @@ using Confluent.Kafka.Admin;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using KafkaPilot.Infrastructure;
+using KafkaPilot.McpServer;
 using Microsoft.EntityFrameworkCore;
 using Testcontainers.PostgreSql;
 using Testcontainers.Kafka;
@@ -51,20 +52,47 @@ public sealed class ServerFixture : IAsyncLifetime
         consumer.Commit([new TopicPartitionOffset("events", 0, 2)]);
         consumer.Close();
 
-        Client = await McpClient.CreateAsync(new StdioClientTransport(new()
+        Client = await StartClientAsync();
+    }
+
+    public string ConnectionString => _postgres.GetConnectionString();
+
+    private readonly List<McpClient> _extraClients = [];
+
+    /// <summary>Starts another server process against the same Kafka and database, with extra settings.</summary>
+    public async Task<McpClient> StartClientAsync(Dictionary<string, string?>? extra = null)
+    {
+        var env = new Dictionary<string, string?>
+        {
+            ["KafkaPilot__Kafka__BootstrapServers"] = _kafka.GetBootstrapAddress(),
+            ["KafkaPilot__Database__ConnectionString"] = _postgres.GetConnectionString(),
+        };
+        foreach (var (key, value) in extra ?? [])
+        {
+            env[key] = value;
+        }
+
+        var client = await McpClient.CreateAsync(new StdioClientTransport(new()
         {
             Command = "dotnet",
             Arguments = [Path.Combine(AppContext.BaseDirectory, "KafkaPilot.McpServer.dll")],
-            EnvironmentVariables = new Dictionary<string, string?>
-            {
-                ["KafkaPilot__Kafka__BootstrapServers"] = servers,
-                ["KafkaPilot__Database__ConnectionString"] = _postgres.GetConnectionString(),
-            },
+            EnvironmentVariables = env,
         }));
+        if (extra is not null)
+        {
+            _extraClients.Add(client);
+        }
+
+        return client;
     }
 
     public async ValueTask DisposeAsync()
     {
+        foreach (var extra in _extraClients)
+        {
+            await extra.DisposeAsync();
+        }
+
         if (Client is not null)
         {
             await Client.DisposeAsync();
@@ -405,5 +433,79 @@ public class ToolTests(ServerFixture server) : IClassFixture<ServerFixture>
         var lag = prompts.Single(p => p.Name == "investigate_consumer_lag").ProtocolPrompt.Arguments!;
         Assert.True(lag.Single(a => a.Name == "groupId").Required);
         Assert.NotEqual(true, lag.Single(a => a.Name == "minutes").Required);
+    }
+
+    // Authorization and audit
+
+    private static async Task<List<(string Tool, string Outcome, string Arguments)>> AuditRowsAsync(string connectionString, string tool)
+    {
+        await using var db = new HistoryDbContext(new DbContextOptionsBuilder<HistoryDbContext>().UseNpgsql(connectionString).Options);
+        return (await db.AuditLogs.AsNoTracking().Where(a => a.Tool == tool).OrderBy(a => a.Id).ToListAsync(Ct))
+            .Select(a => (a.Tool, a.Outcome, a.ArgumentsJson)).ToList();
+    }
+
+    [Fact]
+    public async Task Disabled_categories_are_hidden_from_the_listing_and_refused_when_called_anyway()
+    {
+        var readOnly = await server.StartClientAsync(new() { ["KafkaPilot__Authorization__Categories"] = "Read" });
+
+        var tools = (await readOnly.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name).ToList();
+        Assert.Contains("list_topics", tools);
+        Assert.DoesNotContain("run_cluster_diagnostics", tools);
+        Assert.DoesNotContain("generate_incident_report", tools);
+
+        var refused = await readOnly.CallToolAsync("run_cluster_diagnostics", new Dictionary<string, object?>(), cancellationToken: Ct);
+        Assert.True(refused.IsError);
+        Assert.Contains("needs the Diagnostics category", string.Concat(refused.Content.OfType<TextContentBlock>().Select(c => c.Text)));
+
+        var allowed = await readOnly.CallToolAsync("list_topics", new Dictionary<string, object?>(), cancellationToken: Ct);
+        Assert.True(allowed.IsError != true);
+    }
+
+    [Fact]
+    public async Task Individually_denied_tools_are_hidden_and_refused()
+    {
+        var client = await server.StartClientAsync(new() { ["KafkaPilot__Authorization__DeniedTools"] = "list_topics, describe_cluster" });
+
+        var tools = (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name).ToList();
+        Assert.DoesNotContain("list_topics", tools);
+        Assert.DoesNotContain("describe_cluster", tools);
+        Assert.Contains("list_brokers", tools);
+
+        var refused = await client.CallToolAsync("describe_cluster", new Dictionary<string, object?>(), cancellationToken: Ct);
+        Assert.True(refused.IsError);
+        Assert.Contains("DeniedTools", string.Concat(refused.Content.OfType<TextContentBlock>().Select(c => c.Text)));
+    }
+
+    [Fact]
+    public async Task Every_listed_tool_has_a_policy_category_and_none_is_a_write_tool()
+    {
+        var tools = await server.Client.ListToolsAsync(cancellationToken: Ct);
+
+        Assert.All(tools, t => Assert.NotNull(ToolPolicy.CategoryOf(t.Name)));
+        Assert.DoesNotContain(tools, t => ToolPolicy.CategoryOf(t.Name) is ToolCategory.Write or ToolCategory.Destructive);
+    }
+
+    [Fact]
+    public async Task Allowed_and_denied_calls_are_audited_with_their_arguments()
+    {
+        await Call("describe_topic", ("topic", "events"));
+        var restricted = await server.StartClientAsync(new() { ["KafkaPilot__Authorization__Categories"] = "Read" });
+        await restricted.CallToolAsync("run_cluster_diagnostics", new Dictionary<string, object?>(), cancellationToken: Ct);
+        await Task.Delay(500, Ct); // the audit write is awaited by the server, this only allows for process scheduling
+
+        var describe = await AuditRowsAsync(server.ConnectionString, "describe_topic");
+        var denied = await AuditRowsAsync(server.ConnectionString, "run_cluster_diagnostics");
+
+        Assert.Contains(describe, r => r.Outcome == "ok" && JsonDocument.Parse(r.Arguments).RootElement.GetProperty("topic").GetString() == "events");
+        Assert.Contains(denied, r => r.Outcome == "denied");
+    }
+
+    [Fact]
+    public async Task An_unknown_tool_category_is_a_startup_error_not_a_silent_default()
+    {
+        var failing = server.StartClientAsync(new() { ["KafkaPilot__Authorization__Categories"] = "Read,Admin" });
+
+        await Assert.ThrowsAnyAsync<Exception>(async () => await failing);
     }
 }

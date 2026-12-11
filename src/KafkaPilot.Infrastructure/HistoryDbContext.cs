@@ -69,6 +69,7 @@ public sealed class HistoryDbContext(DbContextOptions<HistoryDbContext> options)
     public DbSet<DiagnosticRunRow> DiagnosticRuns => Set<DiagnosticRunRow>();
     public DbSet<DiagnosticFindingRow> DiagnosticFindings => Set<DiagnosticFindingRow>();
     public DbSet<IncidentReportRow> IncidentReports => Set<IncidentReportRow>();
+    public DbSet<AuditLogRow> AuditLogs => Set<AuditLogRow>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -117,6 +118,20 @@ public sealed class HistoryDbContext(DbContextOptions<HistoryDbContext> options)
         finding.Property(f => f.VerificationJson).HasColumnName("verification_steps").HasColumnType("jsonb");
         finding.Property(f => f.Timestamp).HasColumnName("timestamp");
         finding.HasIndex(f => f.RunId);
+
+        var audit = modelBuilder.Entity<AuditLogRow>();
+        audit.ToTable("audit_logs");
+        audit.Property(a => a.Id).HasColumnName("id");
+        audit.Property(a => a.OccurredAt).HasColumnName("occurred_at");
+        audit.Property(a => a.Cluster).HasColumnName("cluster").HasMaxLength(100);
+        audit.Property(a => a.Caller).HasColumnName("caller").HasMaxLength(100);
+        audit.Property(a => a.Tool).HasColumnName("tool").HasMaxLength(100);
+        audit.Property(a => a.ArgumentsJson).HasColumnName("arguments").HasColumnType("jsonb");
+        audit.Property(a => a.Outcome).HasColumnName("outcome").HasMaxLength(20);
+        audit.Property(a => a.DurationMs).HasColumnName("duration_ms");
+        audit.Property(a => a.Detail).HasColumnName("detail");
+        audit.HasIndex(a => a.OccurredAt);
+        audit.HasIndex(a => new { a.Tool, a.OccurredAt });
 
         var report = modelBuilder.Entity<IncidentReportRow>();
         report.ToTable("incident_reports");

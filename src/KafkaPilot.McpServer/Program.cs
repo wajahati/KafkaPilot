@@ -36,6 +36,7 @@ if (builder.Configuration["KafkaPilot:Database:ConnectionString"] is { Length: >
     builder.Services.AddDbContextFactory<HistoryDbContext>(o => o.UseNpgsql(database));
     builder.Services.AddSingleton<ILagHistoryStore, LagHistoryStore>();
     builder.Services.AddSingleton<DiagnosticStore>();
+    builder.Services.AddSingleton<AuditStore>();
 }
 if (builder.Configuration["KafkaPilot:Prometheus:Url"] is { Length: > 0 } prometheus)
 {
@@ -55,6 +56,7 @@ builder.Services.AddSingleton<RateLimiter>(new TokenBucketRateLimiter(new TokenB
     TokensPerPeriod = builder.Configuration.GetValue("KafkaPilot:RateLimit:CallsPerMinute", 120),
     ReplenishmentPeriod = TimeSpan.FromMinutes(1),
 }));
+builder.Services.AddSingleton(new ToolPolicy(builder.Configuration.GetSection("KafkaPilot:Authorization").Get<AuthorizationOptions>() ?? new AuthorizationOptions()));
 builder.Services.AddSingleton<ToolCallGuard>();
 
 var json = new JsonSerializerOptions(McpJsonUtilities.DefaultOptions) { Converters = { new JsonStringEnumConverter() } };
@@ -71,6 +73,10 @@ builder.Services.AddMcpServer()
 
 // The guard needs services, so it is attached once they exist.
 builder.Services.AddOptions<ModelContextProtocol.Server.McpServerOptions>()
-    .Configure<ToolCallGuard>((options, guard) => options.Filters.Request.CallToolFilters.Add(guard.Wrap));
+    .Configure<ToolCallGuard, ToolPolicy>((options, guard, policy) =>
+    {
+        options.Filters.Request.CallToolFilters.Add(guard.Wrap);
+        options.Filters.Request.ListToolsFilters.Add(policy.FilterListing);
+    });
 
 await builder.Build().RunAsync();
