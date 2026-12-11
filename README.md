@@ -7,7 +7,7 @@ asks questions and explains; it does not calculate or invent metrics.
 
 **Status: first release plus the full read-only MCP surface:** 30 tools, 8 resources and 7 prompts over stdio or
 authenticated Streamable HTTP, with tool-level authorization, an audit trail, and allow-listed, redacted message
-access. Write operations are not built yet: see the [roadmap](docs/roadmap.md).
+access. Write operations exist but are off by default and need human approval: see the [roadmap](docs/roadmap.md).
 
 ## Quick start
 
@@ -111,6 +111,7 @@ Grafana shows the same incident at http://localhost:3001/d/kafkapilot.
 | Cluster | `get_cluster_health`, `describe_cluster`, `list_brokers`, `get_broker_details`, `get_cluster_metrics` |
 | Topics and partitions | `list_topics`, `describe_topic`, `get_topic_configuration`, `get_partition_details`, `get_partition_distribution`, `audit_topic_durability` |
 | Consumer groups | `list_consumer_groups`, `describe_consumer_group`, `get_consumer_assignments`, `get_consumer_offsets`, `analyze_consumer_lag`, `get_consumer_lag_history`, `analyze_consumer_performance` |
+| Writes (off by default, human approval) | `create_topic`, `produce_message`, `increase_partitions`, `alter_topic_config`, `reset_consumer_offsets`, `delete_topic`, and `get_approval_status` |
 | Messages (allow-listed topics only) | `inspect_messages`, `search_messages`, `get_dead_letter_messages`, `analyze_message_failures`, `get_message_metadata` |
 | Diagnostics | `run_consumer_group_diagnostics`, `run_cluster_diagnostics`, `run_topic_diagnostics`, `run_partition_diagnostics`, `analyze_rebalance_events`, `analyze_processing_bottlenecks`, `check_replay_readiness`, `generate_incident_report` |
 
@@ -135,6 +136,10 @@ Environment variables:
 | `KafkaPilot__Messages__MaxMessages` / `MaxScan` / `MaxValueBytes` | `20` / `1000` / `1024` |
 | `KafkaPilot__Authorization__Categories` | `Read,Diagnostics,Messages` |
 | `KafkaPilot__Authorization__DeniedTools` | none; comma-separated tool names |
+| `KafkaPilot__Writes__AllowedTopics` | empty: no topic can be written. Also enable the `Write` (and `Destructive`) category |
+| `KafkaPilot__Writes__ApprovalLifetime` / `MaxProduceBytes` / `MaxPartitions` | `00:15:00` / `65536` / `64` |
+| `KafkaPilot__KafkaWrite__*` | like `KafkaPilot__Kafka__*`: a separate Kafka connection for writes (default: reuse the read one) |
+| `KafkaPilot__Approvals__Approvers__<name>__Hash` | (Api host) none: approval endpoints answer 503. SHA-256 of an approver key from `--generate-key` |
 | `KafkaPilot__Transport` | stdio; `Http` selects the HTTP transport (or pass `--transport http`) |
 | `KafkaPilot__Http__Urls` | `http://127.0.0.1:8765` |
 | `KafkaPilot__Http__Keys__<name>__Hash` / `__Categories` | none: HTTP needs at least one key. Hash is SHA-256 hex from `--generate-key`; categories optionally narrow the key |

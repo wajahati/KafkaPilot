@@ -42,6 +42,7 @@ public static class Composition
         builder.Services.AddSingleton<ILagHistoryStore, LagHistoryStore>();
         builder.Services.AddSingleton<DiagnosticStore>();
         builder.Services.AddSingleton<AuditStore>();
+        builder.Services.AddSingleton<ApprovalStore>();
     }
     if (builder.Configuration["KafkaPilot:Prometheus:Url"] is { Length: > 0 } prometheus)
     {
@@ -60,6 +61,13 @@ public static class Composition
     builder.Services.AddSingleton(new TopicAllowList(messageOptions.AllowedTopics));
     builder.Services.AddSingleton<MessageRedactor>();
     builder.Services.AddSingleton<IMessageReader, MessageReader>();
+    var writeOptions = builder.Configuration.GetSection("KafkaPilot:Writes").Get<WriteOptions>() ?? new WriteOptions();
+    builder.Services.AddSingleton(writeOptions);
+    // Writes use their own connection when one is configured (so a read-only principal can serve everything else).
+    builder.Services.AddSingleton<IKafkaWriter>(services => new KafkaWriter(
+        builder.Configuration.GetSection("KafkaPilot:KafkaWrite").Get<KafkaClusterOptions>() ?? services.GetRequiredService<KafkaClusterOptions>(),
+        services.GetRequiredService<ILogger<KafkaWriter>>()));
+    builder.Services.AddSingleton<ApprovalGate>();
     builder.Services.AddSingleton(new RateLimitOptions(builder.Configuration.GetValue("KafkaPilot:RateLimit:CallsPerMinute", 120)));
     builder.Services.AddSingleton(new ToolPolicy(builder.Configuration.GetSection("KafkaPilot:Authorization").Get<AuthorizationOptions>() ?? new AuthorizationOptions()));
     builder.Services.AddSingleton<ToolCallGuard>();
@@ -74,6 +82,7 @@ public static class Composition
         .WithTools<DiagnosticsTools>(json)
         .WithTools<InspectionTools>(json)
         .WithTools<MessageTools>(json)
+        .WithTools<WriteTools>(json)
         .WithResources<KafkaPilotResources>()
         .WithPrompts<KafkaPilotPrompts>();
 

@@ -148,6 +148,16 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<int, long>> GetOffsetsForTimestampAsync(string topic, DateTimeOffset timestamp, CancellationToken cancellationToken)
+    {
+        var offsets = await GetTopicOffsetsAsync(topic, EndOffsetBasis.HighWatermark, cancellationToken);
+        var readable = offsets.Where(o => o.End is not null).Select(o => o.Id).ToList();
+        var found = await ListOffsetsAsync(readable, OffsetSpec.ForTimestamp(timestamp.ToUnixTimeMilliseconds()), EndOffsetBasis.HighWatermark, cancellationToken);
+        // ListOffsets answers -1 (dropped by the helper) when no record is that recent: the position is then the end of the log.
+        return offsets.Where(o => o.End is not null).ToDictionary(o => o.Id.Partition, o => found.TryGetValue(o.Id, out var offset) ? offset : o.End!.Value);
+    }
+
+    /// <inheritdoc />
     public void Dispose() => _admin.Dispose();
 
     private static Action<IClient, LogMessage> Log(ILogger logger) =>

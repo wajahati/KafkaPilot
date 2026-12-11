@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using KafkaPilot.Infrastructure;
 using KafkaPilot.McpServer;
 using Xunit;
 
@@ -29,7 +30,7 @@ public class ApiKeyAuthenticatorTests
     [Fact]
     public void The_right_key_identifies_its_owner_and_categories()
     {
-        var auth = new ApiKeyAuthenticator(Options(("alice", "k1", "Read,Diagnostics"), ("bob", "k2", null)));
+        var auth = new ApiKeyAuthenticator(Options(("alice", "k1", "Read,Diagnostics"), ("bob", "k2", null)).Keys);
 
         var alice = auth.Authenticate("Bearer k1")!;
         var bob = auth.Authenticate("bearer k2")!;   // scheme is case-insensitive
@@ -48,12 +49,12 @@ public class ApiKeyAuthenticatorTests
     [InlineData("Basic k1")]
     [InlineData("k1")]
     public void Anything_else_is_refused(string? header) =>
-        Assert.Null(new ApiKeyAuthenticator(Options(("alice", "k1", null))).Authenticate(header));
+        Assert.Null(new ApiKeyAuthenticator(Options(("alice", "k1", null)).Keys).Authenticate(header));
 
     [Fact]
     public void A_key_is_not_accepted_for_a_prefix_or_extension_of_it()
     {
-        var auth = new ApiKeyAuthenticator(Options(("alice", "secret-key", null)));
+        var auth = new ApiKeyAuthenticator(Options(("alice", "secret-key", null)).Keys);
 
         Assert.Null(auth.Authenticate("Bearer secret-ke"));
         Assert.Null(auth.Authenticate("Bearer secret-key-x"));

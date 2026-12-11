@@ -21,6 +21,9 @@ public interface IKafkaReader
     /// <summary>Log start and end offsets of every readable partition of a topic; <see cref="PartitionOffsets.Committed"/> is null.</summary>
     Task<IReadOnlyList<PartitionOffsets>> GetTopicOffsetsAsync(string topic, EndOffsetBasis basis, CancellationToken cancellationToken);
 
+    /// <summary>For each readable partition, the first offset whose timestamp is at or after <paramref name="timestamp"/>, or the end offset when none is.</summary>
+    Task<IReadOnlyDictionary<int, long>> GetOffsetsForTimestampAsync(string topic, DateTimeOffset timestamp, CancellationToken cancellationToken);
+
     /// <summary>Committed, log start and end offsets for every partition the group commits or is assigned.</summary>
     Task<IReadOnlyList<PartitionOffsets>> GetGroupOffsetsAsync(string groupId, EndOffsetBasis basis, CancellationToken cancellationToken);
 }

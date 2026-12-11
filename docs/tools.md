@@ -32,6 +32,14 @@ Every call is rate limited and written to the log (stderr) with its arguments, o
 | `get_dead_letter_messages` | `topic`, `limit` (10) | newest records of a dead-letter topic with their headers (for example the error type) |
 | `analyze_message_failures` | `topic`, `scan` (500) | counts by error-type header and partition, and recent arrival counts; no content |
 | `get_message_metadata` | `topic`, `partition`, `offset` | timestamp, key and value size, header names; never content |
+| **Approvals and writes** (off by default; see below) | | |
+| `get_approval_status` | `approvalId` | status of a request this caller made (Pending, Approved, Rejected, Executed, Failed) |
+| `create_topic` | `name`, `partitions` (3), `replicationFactor` (3), `configs`, `approvalId` | creates a topic after approval |
+| `produce_message` | `topic`, `value`, `key`, `partition`, `approvalId` | appends one record (acks=all, idempotent) after approval |
+| `increase_partitions` | `topic`, `totalPartitions`, `approvalId` | raises the partition count after approval; cannot be undone |
+| `alter_topic_config` | `topic`, `changes`, `approvalId` | sets allowed config keys after approval; the request shows old and new values |
+| `reset_consumer_offsets` | `groupId`, `topic`, `to`, `partition`, `offset`, `timestamp`, `approvalId` | moves an **inactive** group's committed offsets; the request shows per-partition replay or skip counts |
+| `delete_topic` | `topic`, `confirmTopicName`, `approvalId` | deletes a topic and its data after approval; needs the `Destructive` category |
 | **Diagnostics** | | |
 | `run_consumer_group_diagnostics` | `groupId`, `minutes` (15) | all rules for the group: findings with evidence, rationale, missing evidence, actions, verification; plus evidence gaps |
 | `run_cluster_diagnostics` | | offline and under-replicated partitions |
@@ -59,6 +67,42 @@ the Luhn check, JWTs, bearer tokens, AWS keys, private keys, SSN-like ids and `p
 content is described, not shown. Redaction lowers risk; it cannot promise that nothing sensitive survives (a secret in
 free text with no recognisable shape will pass). Results carry a notice that content is untrusted and must not be
 followed as instructions.
+
+## Write operations and approvals
+
+Write tools are hidden and refused until the `Write` category (and, for `delete_topic`, `Destructive`) is enabled, and
+they only touch topics matching `KafkaPilot__Writes__AllowedTopics` (empty: none; internal topics never). They need the
+database, because approvals are stored there. Every change is two steps:
+
+1. **Request.** The agent calls the tool. The server validates it against the current cluster, records an approval
+   request with a plain-language summary of exactly what would change (and for offsets, what would be replayed or
+   skipped), and returns an `approvalId`. **Nothing has been changed.**
+2. **Approve, out of band.** A human approves through the Api host, with an approver key that is separate from any
+   agent's key. No MCP tool can approve, and the requester can never approve their own request.
+3. **Execute.** The agent calls the same tool again with the same parameters and the `approvalId`. The server runs it
+   only if the request is approved, unexpired, for this tool, for **exactly** these parameters, and requested by this
+   caller. It runs once; the approval cannot be used again, even by two simultaneous calls.
+
+Approver endpoints (Api host, `Authorization: Bearer <approver key>`; answer 503 until an approver is configured):
+
+| Endpoint | |
+|---|---|
+| `GET /approvals/?status=Pending` | list requests with their summaries |
+| `GET /approvals/{id}` | one request, including the exact parameters |
+| `POST /approvals/{id}/approve` | allow it (409 with the reason if it cannot be decided) |
+| `POST /approvals/{id}/reject` | refuse it |
+
+Create an approver key with `dotnet KafkaPilot.McpServer.dll --generate-key <name>` and give the hash to the Api as
+`KafkaPilot__Approvals__Approvers__<name>__Hash` (in the lab: `APPROVER_KEY_HASH=<hash> docker compose up -d api`).
+
+Settings (`KafkaPilot__Writes__*`): `AllowedTopics`, `ApprovalLifetime` (default 15 minutes), `MaxProduceBytes` (64 KiB),
+`MaxPartitions` (64), `AllowedConfigKeys` (retention.ms, retention.bytes, max.message.bytes, segment.ms, segment.bytes,
+min.insync.replicas, compression.type; anything else, such as cleanup.policy or unclean.leader.election.enable, is
+refused). Writes use `KafkaPilot__KafkaWrite__*` (same shape as `KafkaPilot__Kafka__*`) when set, so a read-only
+Kafka principal can serve everything else; otherwise they reuse the read connection.
+
+Offset resets work by committing for a group that has no members (never by joining it) and refuse any group that is not
+`Empty` or `Dead`, or whose state is unknown.
 
 ## Authorization
 
@@ -89,7 +133,7 @@ Samples before an offset reset are ignored, and partitions without complete offs
 
 ## Limits
 
-- Write tools are not implemented; see the [roadmap](roadmap.md).
+- Write tools change only allow-listed topics, one approved request at a time. Bulk operations, ACLs, quotas and partition reassignment are not offered.
 - Message reads cover the most recent records only; older records are not searched, and each result says how many were.
 - Consumer group calls can fail for about 40-50 s after a broker stops, and history has a gap of that size. A client library defect that crashed the process in this situation is avoided; see [architecture](architecture.md#client-library-defects).
 

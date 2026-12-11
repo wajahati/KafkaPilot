@@ -6,7 +6,7 @@ namespace KafkaPilot.McpServer;
 public sealed record Caller(string Name, IReadOnlySet<ToolCategory>? Categories)
 {
     /// <summary>Claim carrying the caller's categories, comma-separated.</summary>
-    public const string CategoriesClaim = "kafkapilot:categories";
+    public const string CategoriesClaim = KafkaPilot.Infrastructure.ApiKeyClaims.Categories;
 
     /// <summary>A local stdio client: trusted by the process that started it, limited only by the global policy.</summary>
     public static Caller Stdio { get; } = new("stdio", null);

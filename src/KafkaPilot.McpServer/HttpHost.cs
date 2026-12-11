@@ -1,3 +1,4 @@
+using KafkaPilot.Infrastructure;
 using KafkaPilot.McpServer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -38,7 +39,7 @@ public static class HttpHost
 
         builder.WebHost.UseUrls(options.Urls.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         builder.Services.AddSingleton(options);
-        builder.Services.AddSingleton<ApiKeyAuthenticator>();
+        builder.Services.AddSingleton(new ApiKeyAuthenticator(options.Keys));
         builder.Services.Configure<HostFilteringOptions>(o => o.AllowedHosts = [.. Split(options.AllowedHosts)]);
         builder.AddKafkaPilot(mcp => mcp.WithHttpTransport(o => o.Stateless = true));
 

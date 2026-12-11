@@ -23,6 +23,7 @@ builder.Services.AddSingleton<LagHistoryStore>();
 builder.Services.AddSingleton<ILagHistoryStore>(services => services.GetRequiredService<LagHistoryStore>());
 builder.Services.AddSingleton<DiagnosticStore>();
 builder.Services.AddSingleton<AuditStore>();
+builder.Services.AddSingleton<ApprovalStore>();
 if (builder.Configuration["KafkaPilot:Prometheus:Url"] is { Length: > 0 } prometheus)
 {
     builder.Services.AddSingleton<IConsumerMetricsSource>(new PrometheusMetricsSource(
@@ -76,6 +77,64 @@ diagnostics.MapGet("/groups/{groupId}/report", (string groupId, int? minutes, Ev
         var (_, reportId) = await store.SaveAsync(cluster.Name, run, new(report.Title, report.Markdown, report.ToJson()), ct);
         return Results.Ok(report with { StoredId = reportId });
     }, groupId, minutes));
+// Approvals: the human step that no MCP tool can perform. Separate keys from any agent's, and closed when none are set.
+var approvers = (builder.Configuration.GetSection("KafkaPilot:Approvals:Approvers").Get<Dictionary<string, KeyOptions>>() ?? [])
+    .Where(a => a.Value.Hash.Length > 0).ToDictionary(a => a.Key, a => a.Value);
+foreach (var (name, approver) in approvers)
+{
+    if (approver.Hash.Length != 64 || !approver.Hash.All(char.IsAsciiHexDigit))
+    {
+        throw new InvalidOperationException($"Approver '{name}' must have a Hash of 64 hex characters (SHA-256 of its key).");
+    }
+}
+
+var approverKeys = new ApiKeyAuthenticator(approvers);
+app.Use(async (context, next) =>
+{
+    if (!context.Request.Path.StartsWithSegments("/approvals"))
+    {
+        await next();
+        return;
+    }
+
+    if (approvers.Count == 0)
+    {
+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        await context.Response.WriteAsync("No approvers are configured: set KafkaPilot__Approvals__Approvers__<name>__Hash.");
+        return;
+    }
+
+    if (approverKeys.Authenticate(context.Request.Headers.Authorization) is not { } user)
+    {
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        context.Response.Headers.WWWAuthenticate = "Bearer realm=\"kafkapilot-approvals\"";
+        return;
+    }
+
+    context.User = user;
+    await next();
+});
+
+object View(ApprovalRow a, bool detail) => new
+{
+    a.Id, a.Tool, a.Status, a.Summary, a.RequestedBy, a.RequestedAt, a.ExpiresAt, a.DecidedBy, a.DecidedAt, a.ExecutedAt, a.Result,
+    Parameters = detail ? System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(a.ParametersJson) : (System.Text.Json.JsonElement?)null,
+};
+
+var approvalApi = app.MapGroup("/approvals");
+approvalApi.MapGet("/", async (string? status, ApprovalStore store, KafkaClusterOptions cluster, CancellationToken ct) =>
+    Results.Ok((await store.ListAsync(cluster.Name, status, 50, ct)).Select(a => View(a, false))));
+approvalApi.MapGet("/{id:guid}", async (Guid id, ApprovalStore store, CancellationToken ct) =>
+    await store.GetAsync(id, ct) is { } row ? Results.Ok(View(row, true)) : Results.NotFound());
+foreach (var (verb, approve) in new[] { ("approve", true), ("reject", false) })
+{
+    approvalApi.MapPost($"/{{id:guid}}/{verb}", async (Guid id, HttpContext http, ApprovalStore store, TimeProvider clock, CancellationToken ct) =>
+    {
+        var result = await store.DecideAsync(id, approve, http.User.Identity!.Name!, clock.GetUtcNow(), ct);
+        return result.Ok ? Results.Ok(new { id, status = approve ? ApprovalStatus.Approved : ApprovalStatus.Rejected }) : Results.Conflict(new { id, error = result.Reason });
+    });
+}
+
 await app.RunAsync();
 
 static async Task<IResult> Diagnose(Func<Task<IResult>> run, string? groupId = null, int? minutes = null)

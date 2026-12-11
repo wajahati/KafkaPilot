@@ -70,6 +70,7 @@ public sealed class HistoryDbContext(DbContextOptions<HistoryDbContext> options)
     public DbSet<DiagnosticFindingRow> DiagnosticFindings => Set<DiagnosticFindingRow>();
     public DbSet<IncidentReportRow> IncidentReports => Set<IncidentReportRow>();
     public DbSet<AuditLogRow> AuditLogs => Set<AuditLogRow>();
+    public DbSet<ApprovalRow> Approvals => Set<ApprovalRow>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -118,6 +119,25 @@ public sealed class HistoryDbContext(DbContextOptions<HistoryDbContext> options)
         finding.Property(f => f.VerificationJson).HasColumnName("verification_steps").HasColumnType("jsonb");
         finding.Property(f => f.Timestamp).HasColumnName("timestamp");
         finding.HasIndex(f => f.RunId);
+
+        var approval = modelBuilder.Entity<ApprovalRow>();
+        approval.ToTable("approval_requests");
+        approval.HasKey(a => a.Id);
+        approval.Property(a => a.Id).HasColumnName("id");
+        approval.Property(a => a.Cluster).HasColumnName("cluster").HasMaxLength(100);
+        approval.Property(a => a.Tool).HasColumnName("tool").HasMaxLength(100);
+        approval.Property(a => a.ParametersJson).HasColumnName("parameters").HasColumnType("jsonb");
+        approval.Property(a => a.ParametersHash).HasColumnName("parameters_hash").HasMaxLength(64);
+        approval.Property(a => a.Summary).HasColumnName("summary");
+        approval.Property(a => a.RequestedBy).HasColumnName("requested_by").HasMaxLength(100);
+        approval.Property(a => a.RequestedAt).HasColumnName("requested_at");
+        approval.Property(a => a.ExpiresAt).HasColumnName("expires_at");
+        approval.Property(a => a.Status).HasColumnName("status").HasMaxLength(20);
+        approval.Property(a => a.DecidedBy).HasColumnName("decided_by").HasMaxLength(100);
+        approval.Property(a => a.DecidedAt).HasColumnName("decided_at");
+        approval.Property(a => a.ExecutedAt).HasColumnName("executed_at");
+        approval.Property(a => a.Result).HasColumnName("result");
+        approval.HasIndex(a => new { a.Cluster, a.Status, a.RequestedAt });
 
         var audit = modelBuilder.Entity<AuditLogRow>();
         audit.ToTable("audit_logs");

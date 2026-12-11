@@ -23,6 +23,8 @@ public class CollectorTests
             Task.FromResult(config?.Invoke(topic) ?? new Dictionary<string, string?> { ["retention.ms"] = "600000" });
         public Task<IReadOnlyList<PartitionOffsets>> GetTopicOffsetsAsync(string topic, EndOffsetBasis basis, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<PartitionOffsets>>([new(new(topic, 0), null, 0, 100)]);
+        public Task<IReadOnlyDictionary<int, long>> GetOffsetsForTimestampAsync(string topic, DateTimeOffset timestamp, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<int, long>>(new Dictionary<int, long> { [0] = 100 });
         public Task<IReadOnlyList<string>> ListConsumerGroupsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>(["g"]);
         public Task<ConsumerGroup> DescribeConsumerGroupAsync(string groupId, CancellationToken ct) =>
             Task.FromResult(new ConsumerGroup(groupId, GroupState.Stable, null, [new("m", "c", "h", null, [])]));

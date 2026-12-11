@@ -20,5 +20,8 @@ Needs about 3.3 GiB of memory (more while tests run). Set Docker Desktop to at l
 Topics: `orders` (6 partitions), `payments` (3), `notifications` (3), `orders-dlq` (3), `payments-dlq` (3),
 `notifications-dlq` (3), `retry-events` (3). Auto topic creation is off.
 
+The Api also serves the approval endpoints (`/approvals/...`). They answer 503 until you set an approver key hash:
+`APPROVER_KEY_HASH=<hash from --generate-key> ./scripts/lab-up.sh`.
+
 Everything is bound to 127.0.0.1 and uses plaintext and default passwords: laboratory only.
 Fault injection is described in [failure-simulation](failure-simulation.md).

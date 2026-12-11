@@ -6,7 +6,9 @@ What is enforced today, what is not, and how to run KafkaPilot safely. Written t
 
 | Area | Behaviour |
 |---|---|
-| Read-only by default | No tool creates, alters or deletes Kafka resources, produces messages or commits offsets. `generate_incident_report` writes only to KafkaPilot's own database, and is annotated as not read-only |
+| Read-only by default | Write tools are hidden and refused unless their category is enabled. Reading never creates, alters or deletes Kafka resources, produces messages or commits offsets. `generate_incident_report` writes only to KafkaPilot's own database, and is annotated as not read-only |
+| Writes need a human | Every write is two steps: the first call only records a request; a human approves it through the Api with a separate approver key; the second call must repeat exactly the approved parameters and runs once. Requesters cannot approve their own requests, approvals expire, and an approval cannot be used twice, even concurrently. See [tools](tools.md#write-operations-and-approvals) |
+| Writes are narrow | Write tools touch only topics on `Writes:AllowedTopics`, never internal topics; config keys are allow-listed; sizes and partition counts are capped; offsets move only for groups shown to be inactive; deletion needs the `Destructive` category and the topic name repeated |
 | Tool-level authorization | Tool categories are enabled by configuration; disabled and denied tools are hidden and refused. `Write` and `Destructive` are off by default (and no such tools exist yet). A tool missing from the policy table is denied |
 | No accidental offset commits | Group state and offsets are read without joining or committing; message reads use `Assign` with auto commit off. A regression test runs every tool and checks offsets, group state and the group list are unchanged |
 | No unrestricted topic consumption | Message tools read only allow-listed topics, never internal ones; the default allow-list is empty |
@@ -28,7 +30,7 @@ What is enforced today, what is not, and how to run KafkaPilot safely. Written t
 
 | Area | State |
 |---|---|
-| Write operations and approvals | Not implemented. Planned design: a write tool creates an approval request that a human approves out of band; no MCP tool can approve. Destructive tools stay disabled by default |
+| Approval workflow tooling | Approval is by REST calls to the Api (no UI, no notification, no multi-person approval, no approver roles); approvers are static keys like the HTTP keys |
 | Per-cluster permissions | One cluster per server process, so permissions are per process |
 | OAuth and key management | HTTP uses static API keys. There is no OAuth, key rotation tooling, expiry, or throttling of failed authentications (keys are 256 random bits, so guessing is not practical, but repeated attempts are only logged) |
 | TLS inside the server | The server does not terminate TLS on its own beyond Kestrel's standard configuration; the documented setup is loopback, or a proxy that terminates TLS |
@@ -44,6 +46,9 @@ What is enforced today, what is not, and how to run KafkaPilot safely. Written t
 - **Secrets.** Pass credentials through environment variables or your client's secret store. Do not put them in
   files under source control. The lab's PostgreSQL password `kafkapilot` is a lab default; override
   `POSTGRES_PASSWORD` for anything else.
+- **Keep approver keys away from agents.** The safety of writes rests on the approver being a different party from the
+  agent. An agent that can read the approver key, or the database, can approve its own requests. Use a separate Kafka
+  principal (`KafkaPilot__KafkaWrite__*`) with only the permissions the allowed topics need.
 - **Treat API keys like passwords.** Give each client its own key (a leaked key can then be removed alone), limit it with
   `Categories`, and keep the printed key out of source control. Only the hash belongs in configuration.
 - **The Api is for development.** Its `/diagnostics` endpoints have no authentication. Keep them on localhost, as the

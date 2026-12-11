@@ -93,6 +93,8 @@ services:
       KafkaPilot__Kafka__BootstrapServers: kafka-1:29092,kafka-2:29092,kafka-3:29092
       KafkaPilot__Database__ConnectionString: Host=postgres;Database=kafkapilot;Username=kafkapilot;Password=${POSTGRES_PASSWORD:-kafkapilot};GSS Encryption Mode=Disable
       KafkaPilot__Prometheus__Url: http://prometheus:9090
+      # approver key hash (SHA-256 of the key, from --generate-key); without it the approvals endpoints answer 503
+      KafkaPilot__Approvals__Approvers__lab__Hash: ${APPROVER_KEY_HASH:-}
       <<: *otlp
 
   prometheus:

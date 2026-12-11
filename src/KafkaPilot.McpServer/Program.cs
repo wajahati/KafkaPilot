@@ -1,3 +1,4 @@
+using KafkaPilot.Infrastructure;
 using KafkaPilot.McpServer;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;

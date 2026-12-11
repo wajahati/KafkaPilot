@@ -11,3 +11,4 @@
 | [7](0007-apache-2-licence.md) | Apache License 2.0 |
 | [8](0008-message-access-safety.md) | Message access is allow-listed, bounded and redacted |
 | [9](0009-http-transport-security.md) | The HTTP transport is authenticated, loopback-bound and fails closed |
+| [10](0010-writes-need-out-of-band-approval.md) | Writes need out-of-band approval of exactly the requested change |

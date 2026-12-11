@@ -49,6 +49,7 @@ public sealed class ToolCallGuard(RateLimitOptions rateLimit, ToolPolicy policy,
                     return Error("Rate limit exceeded; wait a few seconds and retry.");
                 }
 
+                using var scope = CurrentCaller.Set(caller);
                 var result = await next(request, cancellationToken);
                 outcome = result.IsError == true ? "error" : "ok";
                 return result;

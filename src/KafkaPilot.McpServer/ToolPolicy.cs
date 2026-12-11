@@ -43,6 +43,9 @@ public sealed class ToolPolicy
         ["run_topic_diagnostics"] = ToolCategory.Diagnostics, ["run_partition_diagnostics"] = ToolCategory.Diagnostics,
         ["analyze_rebalance_events"] = ToolCategory.Diagnostics, ["analyze_processing_bottlenecks"] = ToolCategory.Diagnostics,
         ["check_replay_readiness"] = ToolCategory.Diagnostics, ["generate_incident_report"] = ToolCategory.Diagnostics,
+        ["get_approval_status"] = ToolCategory.Read,
+        ["create_topic"] = ToolCategory.Write, ["produce_message"] = ToolCategory.Write, ["increase_partitions"] = ToolCategory.Write,
+        ["alter_topic_config"] = ToolCategory.Write, ["reset_consumer_offsets"] = ToolCategory.Write, ["delete_topic"] = ToolCategory.Destructive,
         ["inspect_messages"] = ToolCategory.Messages, ["search_messages"] = ToolCategory.Messages, ["get_dead_letter_messages"] = ToolCategory.Messages,
         ["analyze_message_failures"] = ToolCategory.Messages, ["get_message_metadata"] = ToolCategory.Messages,
     };

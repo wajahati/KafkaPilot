@@ -18,7 +18,8 @@ injection, automated tests including an end-to-end test, CI.
 Remaining read tools (broker details, cluster metrics, partition details and distribution, topic durability audit,
 consumer assignments and offsets, topic and partition diagnostics, rebalance, bottleneck and replay checks), eight MCP
 resources and seven prompts, message tools (inspect, search, dead letters, failure analysis, metadata) with topic
-allow-list, bounds and redaction, tool-level authorization and an audit trail in the database, and the Streamable HTTP transport with API-key
+allow-list, bounds and redaction, tool-level authorization and an audit trail in the database, write operations (create topic, produce, increase partitions, alter config, reset offsets, delete topic) behind a human
+approval flow with a separate approver key, and the Streamable HTTP transport with API-key
 authentication, per-key authorization, Host and Origin checks, and per-caller rate limits.
 
 ## Next
@@ -27,7 +28,7 @@ authentication, per-key authorization, Host and Origin checks, and per-caller ra
 |---|---|
 | OAuth for HTTP | instead of static API keys; key rotation and expiry |
 | Per-cluster permissions | with multiple clusters |
-| Write operations | create topic, produce, increase partitions, reset offsets, alter config, delete topic: disabled by default, each through an out-of-band approval request (`approval_requests`) |
+| Approval workflow | a UI or chat integration for approvers, notifications, multi-person approval, approver roles |
 | Broker metrics | JMX exporter: throughput, ISR shrink and expand, partition size; feeds under-replication and hot-partition rules and `get_cluster_metrics` |
 | Traces | OpenTelemetry traces from the demo consumer, to name the slow dependency |
 | Rebalance and DLQ evidence | exception type distribution, dead-letter growth, rebalance history |

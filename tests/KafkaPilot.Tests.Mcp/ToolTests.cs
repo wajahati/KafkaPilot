@@ -97,6 +97,27 @@ public sealed class ServerFixture : IAsyncLifetime
     public string ConnectionString => _postgres.GetConnectionString();
 
     private readonly List<McpClient> _extraClients = [];
+    private readonly Dictionary<string, McpClient> _shared = [];
+    private readonly SemaphoreSlim _sharedLock = new(1, 1);
+
+    /// <summary>A server process reused across tests, started on first use with the given settings.</summary>
+    public async Task<McpClient> SharedClientAsync(string key, Dictionary<string, string?> extra)
+    {
+        await _sharedLock.WaitAsync();
+        try
+        {
+            if (!_shared.TryGetValue(key, out var client))
+            {
+                _shared[key] = client = await StartClientAsync(extra);
+            }
+
+            return client;
+        }
+        finally
+        {
+            _sharedLock.Release();
+        }
+    }
 
     /// <summary>Starts another server process against the same Kafka and database, with extra settings.</summary>
     public async Task<McpClient> StartClientAsync(Dictionary<string, string?>? extra = null)
@@ -161,7 +182,7 @@ public class ToolTests(ServerFixture server)
         Assert.Equal(
             ["analyze_consumer_lag", "analyze_consumer_performance", "analyze_message_failures", "analyze_processing_bottlenecks", "analyze_rebalance_events",
              "audit_topic_durability", "check_replay_readiness", "describe_cluster", "describe_consumer_group", "describe_topic",
-             "generate_incident_report", "get_broker_details", "get_cluster_health", "get_cluster_metrics", "get_consumer_assignments",
+             "generate_incident_report", "get_approval_status", "get_broker_details", "get_cluster_health", "get_cluster_metrics", "get_consumer_assignments",
              "get_consumer_lag_history", "get_consumer_offsets", "get_dead_letter_messages", "get_message_metadata", "get_partition_details",
              "get_partition_distribution", "get_topic_configuration", "inspect_messages", "list_brokers", "list_consumer_groups", "list_topics",
              "run_cluster_diagnostics", "run_consumer_group_diagnostics", "run_partition_diagnostics", "run_topic_diagnostics", "search_messages"],

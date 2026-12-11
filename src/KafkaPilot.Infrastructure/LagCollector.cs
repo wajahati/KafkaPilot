@@ -22,6 +22,7 @@ public sealed class LagCollector(
     LagHistoryStore store,
     DiagnosticStore diagnostics,
     AuditStore audit,
+    ApprovalStore approvals,
     KafkaClusterOptions cluster,
     HistoryOptions options,
     TimeProvider clock,
@@ -74,6 +75,7 @@ public sealed class LagCollector(
         await store.PruneAsync(clock.GetUtcNow() - options.Retention, cancellationToken);
         await diagnostics.PruneAsync(clock.GetUtcNow() - options.Retention, cancellationToken);
         await audit.PruneAsync(clock.GetUtcNow() - options.Retention, cancellationToken);
+        await approvals.PruneAsync(clock.GetUtcNow() - options.Retention, cancellationToken);
         _lastPass = clock.GetUtcNow();
     }
 
