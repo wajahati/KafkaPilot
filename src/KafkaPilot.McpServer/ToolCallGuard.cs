@@ -46,6 +46,10 @@ public sealed class ToolCallGuard(RateLimiter limiter, ToolPolicy policy, KafkaC
             {
                 return Error(e.Message);
             }
+            catch (TimeoutException e)
+            {
+                return Error(e.Message);
+            }
             catch (HttpRequestException e)
             {
                 logger.LogWarning(e, "Metrics backend failed in {Tool}", tool);

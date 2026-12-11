@@ -50,6 +50,11 @@ builder.Services.AddSingleton(services => new EvidenceCollector(
     services.GetRequiredService<IKafkaReader>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<TrendOptions>(),
     services.GetRequiredService<DiagnosticOptions>(), services.GetRequiredService<KafkaClusterOptions>().Name,
     services.GetService<ILagHistoryStore>(), services.GetService<IConsumerMetricsSource>()));
+var messageOptions = builder.Configuration.GetSection("KafkaPilot:Messages").Get<MessageOptions>() ?? new MessageOptions();
+builder.Services.AddSingleton(messageOptions);
+builder.Services.AddSingleton(new TopicAllowList(messageOptions.AllowedTopics));
+builder.Services.AddSingleton<MessageRedactor>();
+builder.Services.AddSingleton<IMessageReader, MessageReader>();
 builder.Services.AddSingleton<RateLimiter>(new TokenBucketRateLimiter(new TokenBucketRateLimiterOptions
 {
     TokenLimit = builder.Configuration.GetValue("KafkaPilot:RateLimit:CallsPerMinute", 120),
@@ -68,6 +73,7 @@ builder.Services.AddMcpServer()
     .WithTools<PerformanceTools>(json)
     .WithTools<DiagnosticsTools>(json)
     .WithTools<InspectionTools>(json)
+    .WithTools<MessageTools>(json)
     .WithResources<KafkaPilotResources>()
     .WithPrompts<KafkaPilotPrompts>();
 

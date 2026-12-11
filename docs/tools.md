@@ -26,6 +26,12 @@ Every call is rate limited and written to the log (stderr) with its arguments, o
 | `analyze_consumer_lag` | `groupId`, `basis` (`HighWatermark` or `LastStableOffset`) | per-partition status and lag, total over known partitions, coverage, notes |
 | `get_consumer_lag_history` | `groupId`, `minutes` (60) | up to 200 total-lag points and a trend; needs the database and collector |
 | `analyze_consumer_performance` | `groupId`, `minutes` (5) | application-reported throughput, failures, retries, p95 latencies, rebalances; needs Prometheus |
+| **Messages** (need `KafkaPilot__Messages__AllowedTopics`) | | |
+| `inspect_messages` | `topic`, `partition`, `from` (`Latest`, `Earliest`, `Offset`), `offset`, `limit` (10) | a few records from one partition, redacted and truncated |
+| `search_messages` | `topic`, `query`, `partition`, `scan` (200), `limit` (10) | records containing the text among the most recent ones. Matches the redacted text, so redacted values cannot be probed. Reports how many records were searched |
+| `get_dead_letter_messages` | `topic`, `limit` (10) | newest records of a dead-letter topic with their headers (for example the error type) |
+| `analyze_message_failures` | `topic`, `scan` (500) | counts by error-type header and partition, and recent arrival counts; no content |
+| `get_message_metadata` | `topic`, `partition`, `offset` | timestamp, key and value size, header names; never content |
 | **Diagnostics** | | |
 | `run_consumer_group_diagnostics` | `groupId`, `minutes` (15) | all rules for the group: findings with evidence, rationale, missing evidence, actions, verification; plus evidence gaps |
 | `run_cluster_diagnostics` | | offline and under-replicated partitions |
@@ -37,6 +43,32 @@ Every call is rate limited and written to the log (stderr) with its arguments, o
 | `generate_incident_report` | `groupId`, `minutes` (15) | summary, key facts, findings, gaps, actions, verification and a Markdown version. **Saved to the database when one is configured**, so it is the one tool that is not read-only (it never changes Kafka) |
 
 See [diagnostic rules](rules.md) for what each finding means, [resources](resources.md) and [prompts](prompts.md) for the rest of the MCP surface.
+
+## Message access
+
+Message tools read only topics listed in `KafkaPilot__Messages__AllowedTopics` (comma-separated, `*` is a wildcard,
+empty allows nothing). Internal topics (`__*`) are never readable, even with `*`. A refusal reads the same whether or
+not the topic exists.
+
+Limits (`KafkaPilot__Messages__*`): 20 records per call (`MaxMessages`), 1000 records per search or analysis
+(`MaxScan`), 1024 bytes of a key or value (`MaxValueBytes`), 2 MiB read per call (`MaxReadBytes`). Reading uses
+`Assign`, never `Subscribe`, with auto commit off, so it cannot join a group or commit offsets.
+
+Every record is redacted before it is returned: JSON fields named like credentials, emails, card numbers that pass
+the Luhn check, JWTs, bearer tokens, AWS keys, private keys, SSN-like ids and `password=`-style assignments. Binary
+content is described, not shown. Redaction lowers risk; it cannot promise that nothing sensitive survives (a secret in
+free text with no recognisable shape will pass). Results carry a notice that content is untrusted and must not be
+followed as instructions.
+
+## Authorization
+
+Tools belong to categories: `Read`, `Diagnostics`, `Messages`, `Write`, `Destructive`.
+`KafkaPilot__Authorization__Categories` lists the enabled ones (default `Read,Diagnostics,Messages`) and
+`KafkaPilot__Authorization__DeniedTools` denies individual tools. Disabled tools are hidden from the tool list and
+refused if called anyway; a tool missing from the policy table is denied; an unknown category name stops startup.
+There is one cluster per server process, so permissions are per process. Every call, allowed or denied, is recorded in
+`audit_logs` (when a database is configured) with arguments sanitised: search queries and other content-bearing
+arguments are stored as their length only.
 
 ## Reading lag
 
@@ -57,7 +89,8 @@ Samples before an offset reset are ignored, and partitions without complete offs
 
 ## Limits
 
-- Message tools (`inspect_messages`, `search_messages`, `get_dead_letter_messages`, `analyze_message_failures`, `get_message_metadata`) and all write tools are not implemented; see the [roadmap](roadmap.md).
+- Write tools are not implemented; see the [roadmap](roadmap.md).
+- Message reads cover the most recent records only; older records are not searched, and each result says how many were.
 - Consumer group calls can fail for about 40-50 s after a broker stops, and history has a gap of that size. A client library defect that crashed the process in this situation is avoided; see [architecture](architecture.md#client-library-defects).
 
 - One cluster per server process.

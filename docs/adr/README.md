@@ -9,3 +9,4 @@
 | [5](0005-findings-without-numeric-confidence.md) | Findings carry a kind and a rationale, not a confidence number |
 | [6](0006-unknown-is-never-zero.md) | Unknown offsets and lag are null, never zero |
 | [7](0007-apache-2-licence.md) | Apache License 2.0 |
+| [8](0008-message-access-safety.md) | Message access is allow-listed, bounded and redacted |

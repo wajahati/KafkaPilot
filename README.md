@@ -5,8 +5,9 @@ diagnostic rules, written in C#, turn Kafka metadata, stored lag history and app
 with evidence, missing evidence, recommended actions and verification steps, and into an incident report. The model
 asks questions and explains; it does not calculate or invent metrics.
 
-**Status: first release plus the full read-only MCP surface:** 25 tools, 8 resources and 7 prompts over stdio.
-Message inspection, HTTP transport, authorization and write operations are not built yet: see the [roadmap](docs/roadmap.md).
+**Status: first release plus the full read-only MCP surface:** 30 tools, 8 resources and 7 prompts over stdio, with
+tool-level authorization, an audit trail, and allow-listed, redacted message access. HTTP transport and write
+operations are not built yet: see the [roadmap](docs/roadmap.md).
 
 ## Quick start
 
@@ -30,6 +31,7 @@ Claude Code:
 claude mcp add kafkapilot \
   -e "KafkaPilot__Database__ConnectionString=Host=localhost;Database=kafkapilot;Username=kafkapilot;Password=kafkapilot" \
   -e "KafkaPilot__Prometheus__Url=http://localhost:9090" \
+  -e "KafkaPilot__Messages__AllowedTopics=orders-dlq,payments-dlq,notifications-dlq" \
   -- dotnet /absolute/path/to/artifacts/mcp/KafkaPilot.McpServer.dll
 ```
 
@@ -44,7 +46,8 @@ Clients configured with JSON (Claude Desktop and others):
       "env": {
         "KafkaPilot__Kafka__BootstrapServers": "localhost:9092,localhost:9093,localhost:9094",
         "KafkaPilot__Database__ConnectionString": "Host=localhost;Database=kafkapilot;Username=kafkapilot;Password=kafkapilot",
-        "KafkaPilot__Prometheus__Url": "http://localhost:9090"
+        "KafkaPilot__Prometheus__Url": "http://localhost:9090",
+        "KafkaPilot__Messages__AllowedTopics": "orders-dlq,payments-dlq,notifications-dlq"
       }
     }
   }
@@ -91,6 +94,7 @@ Grafana shows the same incident at http://localhost:3001/d/kafkapilot.
 | Cluster | `get_cluster_health`, `describe_cluster`, `list_brokers`, `get_broker_details`, `get_cluster_metrics` |
 | Topics and partitions | `list_topics`, `describe_topic`, `get_topic_configuration`, `get_partition_details`, `get_partition_distribution`, `audit_topic_durability` |
 | Consumer groups | `list_consumer_groups`, `describe_consumer_group`, `get_consumer_assignments`, `get_consumer_offsets`, `analyze_consumer_lag`, `get_consumer_lag_history`, `analyze_consumer_performance` |
+| Messages (allow-listed topics only) | `inspect_messages`, `search_messages`, `get_dead_letter_messages`, `analyze_message_failures`, `get_message_metadata` |
 | Diagnostics | `run_consumer_group_diagnostics`, `run_cluster_diagnostics`, `run_topic_diagnostics`, `run_partition_diagnostics`, `analyze_rebalance_events`, `analyze_processing_bottlenecks`, `check_replay_readiness`, `generate_incident_report` |
 
 Also 8 [resources](docs/resources.md) (cluster, topics, groups, latest diagnostics, rules, Kafka operations notes) and
@@ -110,6 +114,10 @@ Environment variables:
 | `KafkaPilot__RateLimit__CallsPerMinute` | `120` |
 | `KafkaPilot__Database__ConnectionString` | none (history and saved reports disabled) |
 | `KafkaPilot__Prometheus__Url` | none (application metrics disabled) |
+| `KafkaPilot__Messages__AllowedTopics` | empty: no message can be read. Comma-separated names, `*` wildcard, e.g. `orders-dlq,payments-dlq` |
+| `KafkaPilot__Messages__MaxMessages` / `MaxScan` / `MaxValueBytes` | `20` / `1000` / `1024` |
+| `KafkaPilot__Authorization__Categories` | `Read,Diagnostics,Messages` |
+| `KafkaPilot__Authorization__DeniedTools` | none; comma-separated tool names |
 | `KafkaPilot__History__Interval` / `__Retention` | `00:00:15` / `7.00:00:00` (collector) |
 | `KafkaPilot__Trend__MinSamples` / `__MinSpan` / `__StableRate` | `5` / `00:01:00` / `0.5` offsets per second |
 | `KafkaPilot__Diagnostics__*` | rule thresholds, see [rules](docs/rules.md) |

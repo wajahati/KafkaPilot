@@ -10,7 +10,7 @@ containers with Testcontainers (about 1.5 GB of memory on top of anything alread
 
 | Project | What it covers | Needs |
 |---|---|---|
-| `KafkaPilot.Tests.Unit` | lag classification, trends, assignment decoding, all ten rules, engine, evidence collector, incident report | nothing |
+| `KafkaPilot.Tests.Unit` | lag classification, trends, assignment decoding, all ten rules, engine, evidence collector, incident report, cluster analysis, durability audit, authorization policy, argument sanitiser, message redaction and the topic allow-list | nothing |
 | `KafkaPilot.Tests.Integration` | the Kafka reader against a real broker (topics, groups, offsets, lag, no auto-created topics, live member assignments, new-protocol groups, unreachable brokers), PostgreSQL persistence and retention, the collector, Prometheus queries fed by the real exporter | Docker |
 | `KafkaPilot.Tests.Mcp` | the real server process over stdio: discovery and invocation of every tool, resource and prompt, annotations, validation errors, rate limiting, prompts naming only real tools, and the read-only regression (no tool changes offsets, group state or the group list) | Docker |
 | `KafkaPilot.Tests.EndToEnd` | the Docker lab: normal traffic, a slow consumer, detection from real evidence, an incident report, recovery, and the backlog draining | `KAFKAPILOT_E2E=1`, Docker, about 4 GB; about 1 minute when the lab is already running, up to 10 when it must be built |
@@ -22,6 +22,5 @@ containers with Testcontainers (about 1.5 GB of memory on top of anything alread
 - **Linux catches more than macOS.** Three defects in the Kafka client library kill the process through memory
   corruption. glibc detects some of them reliably and macOS may not, so the CI run on Linux is the real guard. The
   tests for unreachable brokers exist for that reason.
-- **Authorization errors** are not tested because no authorization exists yet (see [security](security.md)).
 - **TLS and SASL** are not tested.
 - **The end-to-end test resets the lab** (consumer delay, failure rate, traffic) when it finishes, even on failure.

@@ -36,11 +36,44 @@ public sealed class ServerFixture : IAsyncLifetime
         var servers = _kafka.GetBootstrapAddress();
 
         using var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = servers }).Build();
-        await admin.CreateTopicsAsync([new TopicSpecification { Name = "events", NumPartitions = 1, ReplicationFactor = 1 }]);
+        await admin.CreateTopicsAsync(
+        [
+            new TopicSpecification { Name = "events", NumPartitions = 1, ReplicationFactor = 1 },
+            new TopicSpecification { Name = "secrets", NumPartitions = 1, ReplicationFactor = 1 },
+            new TopicSpecification { Name = "events-dlq", NumPartitions = 1, ReplicationFactor = 1 },
+            new TopicSpecification { Name = "not-allowed", NumPartitions = 1, ReplicationFactor = 1 },
+        ]);
         using var producer = new ProducerBuilder<Null, string>(new ProducerConfig { BootstrapServers = servers }).Build();
         for (var i = 0; i < 5; i++)
         {
             await producer.ProduceAsync("events", new Message<Null, string> { Value = $"{i}" });
+        }
+
+        // Content that must never leave the server unredacted.
+        using var raw = new ProducerBuilder<Null, byte[]>(new ProducerConfig { BootstrapServers = servers }).Build();
+        foreach (var value in new[]
+        {
+            """{"user":"alice","email":"alice@example.com","password":"hunter2","card":"4111 1111 1111 1111"}""",
+            "login ok for alice token=abc123secret",
+            "ordinary event number three",
+            "Authorization: Bearer abc.def.ghi",
+        })
+        {
+            await raw.ProduceAsync("secrets", new Message<Null, byte[]> { Value = System.Text.Encoding.UTF8.GetBytes(value) });
+        }
+
+        await raw.ProduceAsync("secrets", new Message<Null, byte[]> { Value = [0xFF, 0xFE, 0x00] });
+        await raw.ProduceAsync("not-allowed", new Message<Null, byte[]> { Value = System.Text.Encoding.UTF8.GetBytes("private") });
+        foreach (var error in new[] { "TimeoutException", "TimeoutException", "InvalidOperationException", "TimeoutException", null })
+        {
+            var headers = new Headers();
+            if (error is not null)
+            {
+                headers.Add("error-type", System.Text.Encoding.UTF8.GetBytes(error));
+            }
+
+            headers.Add("Authorization", System.Text.Encoding.UTF8.GetBytes("Bearer dlq-secret"));
+            await raw.ProduceAsync("events-dlq", new Message<Null, byte[]> { Value = System.Text.Encoding.UTF8.GetBytes("""{"id":1}"""), Headers = headers });
         }
 
         using var consumer = new ConsumerBuilder<Ignore, Ignore>(new ConsumerConfig
@@ -66,6 +99,7 @@ public sealed class ServerFixture : IAsyncLifetime
         {
             ["KafkaPilot__Kafka__BootstrapServers"] = _kafka.GetBootstrapAddress(),
             ["KafkaPilot__Database__ConnectionString"] = _postgres.GetConnectionString(),
+            ["KafkaPilot__Messages__AllowedTopics"] = "events,secrets,events-dlq",
         };
         foreach (var (key, value) in extra ?? [])
         {
@@ -118,12 +152,12 @@ public class ToolTests(ServerFixture server) : IClassFixture<ServerFixture>
         var tools = await server.Client.ListToolsAsync(cancellationToken: Ct);
 
         Assert.Equal(
-            ["analyze_consumer_lag", "analyze_consumer_performance", "analyze_processing_bottlenecks", "analyze_rebalance_events",
+            ["analyze_consumer_lag", "analyze_consumer_performance", "analyze_message_failures", "analyze_processing_bottlenecks", "analyze_rebalance_events",
              "audit_topic_durability", "check_replay_readiness", "describe_cluster", "describe_consumer_group", "describe_topic",
              "generate_incident_report", "get_broker_details", "get_cluster_health", "get_cluster_metrics", "get_consumer_assignments",
-             "get_consumer_lag_history", "get_consumer_offsets", "get_partition_details", "get_partition_distribution",
-             "get_topic_configuration", "list_brokers", "list_consumer_groups", "list_topics", "run_cluster_diagnostics",
-             "run_consumer_group_diagnostics", "run_partition_diagnostics", "run_topic_diagnostics"],
+             "get_consumer_lag_history", "get_consumer_offsets", "get_dead_letter_messages", "get_message_metadata", "get_partition_details",
+             "get_partition_distribution", "get_topic_configuration", "inspect_messages", "list_brokers", "list_consumer_groups", "list_topics",
+             "run_cluster_diagnostics", "run_consumer_group_diagnostics", "run_partition_diagnostics", "run_topic_diagnostics", "search_messages"],
             tools.Select(t => t.Name).Order());
         // Only the incident report writes, and only to KafkaPilot's own database.
         Assert.All(tools.Where(t => t.Name != "generate_incident_report"), t => Assert.True(t.ProtocolTool.Annotations?.ReadOnlyHint));
@@ -213,6 +247,9 @@ public class ToolTests(ServerFixture server) : IClassFixture<ServerFixture>
             ("get_partition_details", [("topic", "events"), ("partition", 0)]), ("get_consumer_assignments", [("groupId", "workers")]),
             ("get_consumer_offsets", [("groupId", "workers")]), ("run_topic_diagnostics", [("topic", "events")]),
             ("analyze_processing_bottlenecks", [("groupId", "workers")]), ("check_replay_readiness", [("groupId", "workers")]),
+            ("inspect_messages", [("topic", "events"), ("partition", 0)]), ("search_messages", [("topic", "events"), ("query", "no-match")]),
+            ("get_dead_letter_messages", [("topic", "events-dlq")]), ("analyze_message_failures", [("topic", "events-dlq")]),
+            ("get_message_metadata", [("topic", "events"), ("partition", 0), ("offset", 1)]),
         })
         {
             Assert.True((await Call(tool, arguments)).IsError != true, tool);
@@ -221,6 +258,7 @@ public class ToolTests(ServerFixture server) : IClassFixture<ServerFixture>
         var (offsetsAfter, groupsAfter) = Snapshot();
         Assert.Equal(offsetsBefore, offsetsAfter);
         Assert.Equal(groupsBefore, groupsAfter);
+        Assert.DoesNotContain(groupsAfter, g => g.StartsWith("kafkapilot-inspector/")); // reading messages never creates a group
         Assert.Equal(2, offsetsAfter.Single(o => o.Partition == 0).Offset.Value); // the value the fixture committed
 
         (List<TopicPartitionOffset> Offsets, List<string> Groups) Snapshot()
@@ -507,5 +545,153 @@ public class ToolTests(ServerFixture server) : IClassFixture<ServerFixture>
         var failing = server.StartClientAsync(new() { ["KafkaPilot__Authorization__Categories"] = "Read,Admin" });
 
         await Assert.ThrowsAnyAsync<Exception>(async () => await failing);
+    }
+
+    // Message tools
+
+    private static string AllText(CallToolResult result) => result.StructuredContent?.GetRawText() ?? string.Concat(result.Content.OfType<TextContentBlock>().Select(c => c.Text));
+
+    [Fact]
+    public async Task Inspect_reads_the_latest_records_and_marks_content_untrusted()
+    {
+        var result = await Call("inspect_messages", ("topic", "events"), ("partition", 0), ("limit", 3));
+
+        Assert.True(result.IsError != true, Text(result));
+        var batch = result.StructuredContent!.Value;
+        Assert.Equal(["2", "3", "4"], batch.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("value").GetString()));
+        Assert.Contains("untrusted", batch.GetProperty("notice").GetString());
+        Assert.Equal(5, batch.GetProperty("endOffset").GetInt64());
+    }
+
+    [Fact]
+    public async Task Inspect_from_a_given_offset_and_earliest_work_and_bad_offsets_are_refused()
+    {
+        var earliest = (await Call("inspect_messages", ("topic", "events"), ("partition", 0), ("from", "Earliest"), ("limit", 2))).StructuredContent!.Value;
+        Assert.Equal(["0", "1"], earliest.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("value").GetString()));
+
+        var offset = (await Call("inspect_messages", ("topic", "events"), ("partition", 0), ("from", "Offset"), ("offset", 3), ("limit", 5))).StructuredContent!.Value;
+        Assert.Equal(["3", "4"], offset.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("value").GetString()));
+
+        var outside = await Call("inspect_messages", ("topic", "events"), ("partition", 0), ("from", "Offset"), ("offset", 99));
+        Assert.True(outside.IsError);
+        Assert.Contains("within [0, 5)", Text(outside));
+    }
+
+    [Fact]
+    public async Task Sensitive_content_never_leaves_the_server()
+    {
+        var result = await Call("inspect_messages", ("topic", "secrets"), ("partition", 0), ("from", "Earliest"), ("limit", 5));
+
+        var text = AllText(result);
+        foreach (var secret in new[] { "hunter2", "alice@example.com", "4111", "abc123secret", "abc.def.ghi" })
+        {
+            Assert.DoesNotContain(secret, text);
+        }
+
+        Assert.Contains("[REDACTED", text);
+        Assert.Contains("ordinary event number three", text);   // harmless content is kept
+        Assert.Contains("[binary data, 3 bytes]", text);
+        var first = result.StructuredContent!.Value.GetProperty("messages")[0];
+        Assert.True(first.GetProperty("redactions").GetInt32() >= 3);
+    }
+
+    [Fact]
+    public async Task Search_finds_harmless_text_but_cannot_be_used_to_probe_redacted_values()
+    {
+        var found = (await Call("search_messages", ("topic", "secrets"), ("query", "ordinary event"))).StructuredContent!.Value;
+        Assert.Single(found.GetProperty("matches").EnumerateArray());
+        Assert.Contains("most recent", found.GetProperty("coverage").GetString());
+
+        // The password is only in the redacted original: searching for it must find nothing.
+        var probe = (await Call("search_messages", ("topic", "secrets"), ("query", "hunter2"))).StructuredContent!.Value;
+        Assert.Empty(probe.GetProperty("matches").EnumerateArray());
+        Assert.Equal(5, probe.GetProperty("scanned").GetInt32());
+    }
+
+    [Fact]
+    public async Task Search_arguments_are_withheld_from_the_audit_trail()
+    {
+        await Call("search_messages", ("topic", "secrets"), ("query", "supersecretquery"));
+
+        var rows = await AuditRowsAsync(server.ConnectionString, "search_messages");
+
+        Assert.NotEmpty(rows);
+        Assert.All(rows, r => Assert.DoesNotContain("supersecretquery", r.Arguments));
+        Assert.Contains(rows, r => r.Arguments.Contains("[withheld, 16 characters]"));
+    }
+
+    [Fact]
+    public async Task Dead_letter_tools_show_error_types_without_exposing_credentials_in_headers()
+    {
+        var letters = await Call("get_dead_letter_messages", ("topic", "events-dlq"), ("limit", 3));
+        Assert.True(letters.IsError != true, Text(letters));
+        var text = AllText(letters);
+        Assert.DoesNotContain("dlq-secret", text);
+        Assert.Contains("error-type", text);
+        Assert.Equal(3, letters.StructuredContent!.Value.GetProperty("messages").GetArrayLength());
+
+        var analysis = (await Call("analyze_message_failures", ("topic", "events-dlq"))).StructuredContent!.Value;
+        var byType = analysis.GetProperty("byErrorType");
+        Assert.Equal(3, byType.GetProperty("TimeoutException").GetInt32());
+        Assert.Equal(1, byType.GetProperty("InvalidOperationException").GetInt32());
+        Assert.Equal(1, byType.GetProperty("(no error-type header)").GetInt32());
+        Assert.Equal(5, analysis.GetProperty("scanned").GetInt32());
+        Assert.Equal(5, analysis.GetProperty("last60Minutes").GetInt32());
+        Assert.DoesNotContain("\"id\"", analysis.GetRawText());  // counts only, never content
+    }
+
+    [Fact]
+    public async Task Message_metadata_never_includes_content()
+    {
+        var result = await Call("get_message_metadata", ("topic", "secrets"), ("partition", 0), ("offset", 0));
+
+        var metadata = result.StructuredContent!.Value;
+        Assert.True(metadata.GetProperty("valueSizeBytes").GetInt32() > 50);
+        Assert.False(metadata.TryGetProperty("value", out _));
+        Assert.DoesNotContain("hunter2", AllText(result));
+    }
+
+    [Fact]
+    public async Task Topics_outside_the_allow_list_are_refused_without_confirming_they_exist()
+    {
+        var existing = await Call("inspect_messages", ("topic", "not-allowed"), ("partition", 0));
+        var missing = await Call("inspect_messages", ("topic", "no-such-topic"), ("partition", 0));
+
+        Assert.True(existing.IsError);
+        Assert.Contains("AllowedTopics", Text(existing));
+        Assert.Equal(Text(existing).Replace("not-allowed", "X"), Text(missing).Replace("no-such-topic", "X"));
+    }
+
+    [Fact]
+    public async Task With_no_allow_list_nothing_is_readable_and_internal_topics_stay_closed_even_with_a_wildcard()
+    {
+        var none = await server.StartClientAsync(new() { ["KafkaPilot__Messages__AllowedTopics"] = "" });
+        var refused = await none.CallToolAsync("inspect_messages", new Dictionary<string, object?> { ["topic"] = "events", ["partition"] = 0 }, cancellationToken: Ct);
+        Assert.True(refused.IsError);
+
+        var wildcard = await server.StartClientAsync(new() { ["KafkaPilot__Messages__AllowedTopics"] = "*" });
+        var internalTopic = await wildcard.CallToolAsync("inspect_messages", new Dictionary<string, object?> { ["topic"] = "__consumer_offsets", ["partition"] = 0 }, cancellationToken: Ct);
+        Assert.True(internalTopic.IsError);
+        var normal = await wildcard.CallToolAsync("inspect_messages", new Dictionary<string, object?> { ["topic"] = "not-allowed", ["partition"] = 0 }, cancellationToken: Ct);
+        Assert.True(normal.IsError != true);
+    }
+
+    [Theory]
+    [InlineData("inspect_messages", "limit", 21, "limit must be between 1 and 20")]
+    [InlineData("inspect_messages", "limit", 0, "limit must be between 1 and 20")]
+    [InlineData("search_messages", "scan", 5000, "scan must be between 1 and 1000")]
+    [InlineData("search_messages", "query", "x", "query must be 2 to 100 characters")]
+    public async Task Bounds_are_enforced(string tool, string name, object value, string expected)
+    {
+        var arguments = new Dictionary<string, object?> { ["topic"] = "events", ["partition"] = 0, [name] = value };
+        if (tool == "search_messages")
+        {
+            arguments.TryAdd("query", "ab");
+        }
+
+        var result = await server.Client.CallToolAsync(tool, arguments, cancellationToken: Ct);
+
+        Assert.True(result.IsError);
+        Assert.Contains(expected, Text(result));
     }
 }
