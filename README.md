@@ -5,9 +5,9 @@ diagnostic rules, written in C#, turn Kafka metadata, stored lag history and app
 with evidence, missing evidence, recommended actions and verification steps, and into an incident report. The model
 asks questions and explains; it does not calculate or invent metrics.
 
-**Status: first release plus the full read-only MCP surface:** 30 tools, 8 resources and 7 prompts over stdio, with
-tool-level authorization, an audit trail, and allow-listed, redacted message access. HTTP transport and write
-operations are not built yet: see the [roadmap](docs/roadmap.md).
+**Status: first release plus the full read-only MCP surface:** 30 tools, 8 resources and 7 prompts over stdio or
+authenticated Streamable HTTP, with tool-level authorization, an audit trail, and allow-listed, redacted message
+access. Write operations are not built yet: see the [roadmap](docs/roadmap.md).
 
 ## Quick start
 
@@ -56,6 +56,23 @@ Clients configured with JSON (Claude Desktop and others):
 
 The password above is the lab default. Without the database and Prometheus settings the server still works; history
 and application metrics are then reported as evidence gaps.
+
+### Over HTTP instead of stdio
+
+For a shared or remote server, run the same executable with the Streamable HTTP transport. It needs an API key, and it
+refuses to start without one.
+
+```bash
+dotnet artifacts/mcp/KafkaPilot.McpServer.dll --generate-key laptop     # prints the key once and the config that stores its hash
+export KafkaPilot__Http__Keys__laptop__Hash=<the hash printed above>
+export KafkaPilot__Http__Keys__laptop__Categories=Read,Diagnostics      # optional: limit what this key may use
+KafkaPilot__Transport=Http dotnet artifacts/mcp/KafkaPilot.McpServer.dll   # listens on http://127.0.0.1:8765/mcp
+
+claude mcp add --transport http kafkapilot http://127.0.0.1:8765/mcp --header "Authorization: Bearer <the key>"
+```
+
+It listens on loopback only, checks the `Host` and `Origin` headers, and refuses plain HTTP on any other address unless
+you put it behind a TLS-terminating proxy and say so. See the [security guide](docs/security.md).
 
 ## Investigate a simulated incident
 
@@ -118,6 +135,11 @@ Environment variables:
 | `KafkaPilot__Messages__MaxMessages` / `MaxScan` / `MaxValueBytes` | `20` / `1000` / `1024` |
 | `KafkaPilot__Authorization__Categories` | `Read,Diagnostics,Messages` |
 | `KafkaPilot__Authorization__DeniedTools` | none; comma-separated tool names |
+| `KafkaPilot__Transport` | stdio; `Http` selects the HTTP transport (or pass `--transport http`) |
+| `KafkaPilot__Http__Urls` | `http://127.0.0.1:8765` |
+| `KafkaPilot__Http__Keys__<name>__Hash` / `__Categories` | none: HTTP needs at least one key. Hash is SHA-256 hex from `--generate-key`; categories optionally narrow the key |
+| `KafkaPilot__Http__AllowedHosts` / `AllowedOrigins` | `localhost,127.0.0.1,[::1]` / none (any request with an `Origin` header is refused) |
+| `KafkaPilot__Http__AllowPlainHttpOnNonLoopback` | `false` |
 | `KafkaPilot__History__Interval` / `__Retention` | `00:00:15` / `7.00:00:00` (collector) |
 | `KafkaPilot__Trend__MinSamples` / `__MinSpan` / `__StableRate` | `5` / `00:01:00` / `0.5` offsets per second |
 | `KafkaPilot__Diagnostics__*` | rule thresholds, see [rules](docs/rules.md) |

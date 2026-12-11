@@ -12,6 +12,12 @@ using Xunit;
 
 namespace KafkaPilot.Tests.Mcp;
 
+[CollectionDefinition(Name)]
+public sealed class ServerCollection : ICollectionFixture<ServerFixture>
+{
+    public const string Name = "kafka-server";
+}
+
 /// <summary>The real server process over stdio, pointed at a real broker.</summary>
 public sealed class ServerFixture : IAsyncLifetime
 {
@@ -137,7 +143,8 @@ public sealed class ServerFixture : IAsyncLifetime
     }
 }
 
-public class ToolTests(ServerFixture server) : IClassFixture<ServerFixture>
+[Collection(ServerCollection.Name)]
+public class ToolTests(ServerFixture server)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

@@ -18,13 +18,14 @@ injection, automated tests including an end-to-end test, CI.
 Remaining read tools (broker details, cluster metrics, partition details and distribution, topic durability audit,
 consumer assignments and offsets, topic and partition diagnostics, rebalance, bottleneck and replay checks), eight MCP
 resources and seven prompts, message tools (inspect, search, dead letters, failure analysis, metadata) with topic
-allow-list, bounds and redaction, tool-level authorization and an audit trail in the database.
+allow-list, bounds and redaction, tool-level authorization and an audit trail in the database, and the Streamable HTTP transport with API-key
+authentication, per-key authorization, Host and Origin checks, and per-caller rate limits.
 
 ## Next
 
 | Item | Notes |
 |---|---|
-| Streamable HTTP transport | with authentication, Host validation, per-caller limits and audit identities |
+| OAuth for HTTP | instead of static API keys; key rotation and expiry |
 | Per-cluster permissions | with multiple clusters |
 | Write operations | create topic, produce, increase partitions, reset offsets, alter config, delete topic: disabled by default, each through an out-of-band approval request (`approval_requests`) |
 | Broker metrics | JMX exporter: throughput, ISR shrink and expand, partition size; feeds under-replication and hot-partition rules and `get_cluster_metrics` |

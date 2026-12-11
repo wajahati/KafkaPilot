@@ -10,3 +10,4 @@
 | [6](0006-unknown-is-never-zero.md) | Unknown offsets and lag are null, never zero |
 | [7](0007-apache-2-licence.md) | Apache License 2.0 |
 | [8](0008-message-access-safety.md) | Message access is allow-listed, bounded and redacted |
+| [9](0009-http-transport-security.md) | The HTTP transport is authenticated, loopback-bound and fails closed |

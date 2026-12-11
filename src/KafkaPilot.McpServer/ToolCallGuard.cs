@@ -12,26 +12,37 @@ using ModelContextProtocol.Server;
 namespace KafkaPilot.McpServer;
 
 /// <summary>Wraps every tool call: rate limit, audit record, and errors the caller can act on.</summary>
-public sealed class ToolCallGuard(RateLimiter limiter, ToolPolicy policy, KafkaClusterOptions cluster, ILogger<ToolCallGuard> logger, AuditStore? audit = null)
+public sealed class ToolCallGuard(RateLimitOptions rateLimit, ToolPolicy policy, KafkaClusterOptions cluster, ILogger<ToolCallGuard> logger, AuditStore? audit = null)
 {
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, RateLimiter> _limiters = new();
+
+    // One bucket per caller, so a noisy client cannot use up another's allowance.
+    private RateLimiter LimiterFor(string caller) => _limiters.GetOrAdd(caller, _ => new TokenBucketRateLimiter(new TokenBucketRateLimiterOptions
+    {
+        TokenLimit = rateLimit.CallsPerMinute,
+        TokensPerPeriod = rateLimit.CallsPerMinute,
+        ReplenishmentPeriod = TimeSpan.FromMinutes(1),
+    }));
+
     public McpRequestHandler<CallToolRequestParams, CallToolResult> Wrap(McpRequestHandler<CallToolRequestParams, CallToolResult> next) =>
         async (request, cancellationToken) =>
         {
             var tool = request.Params?.Name;
             var arguments = request.Params?.Arguments;
+            var caller = Caller.From(request.User);
             var started = Stopwatch.GetTimestamp();
             var outcome = "error";
             string? detail = null;
             try
             {
-                if (tool is null || !policy.IsAllowed(tool))
+                if (tool is null || !policy.IsAllowed(tool, caller))
                 {
                     outcome = "denied";
-                    detail = policy.Explain(tool ?? "(none)");
+                    detail = tool is null ? policy.Explain("(none)") : policy.Explain(tool, caller);
                     return Error(detail);
                 }
 
-                using var lease = limiter.AttemptAcquire();
+                using var lease = LimiterFor(caller.Name).AttemptAcquire();
                 if (!lease.IsAcquired)
                 {
                     outcome = "rate_limited";
@@ -70,13 +81,13 @@ public sealed class ToolCallGuard(RateLimiter limiter, ToolPolicy policy, KafkaC
             {
                 var sanitized = ArgumentSanitizer.Sanitize(arguments);
                 var elapsedMs = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-                logger.LogInformation("Tool call {Tool} {@Arguments} finished as {Outcome} in {ElapsedMs} ms", tool, sanitized, outcome, elapsedMs);
-                await RecordAsync(tool ?? "(none)", sanitized, outcome, elapsedMs, detail);
+                logger.LogInformation("Tool call by {Caller}: {Tool} {@Arguments} finished as {Outcome} in {ElapsedMs} ms", caller.Name, tool, sanitized, outcome, elapsedMs);
+                await RecordAsync(caller.Name, tool ?? "(none)", sanitized, outcome, elapsedMs, detail);
             }
         };
 
     // The audit trail must not make a tool call fail, so database trouble is logged and swallowed.
-    private async Task RecordAsync(string tool, Dictionary<string, string> arguments, string outcome, long elapsedMs, string? detail)
+    private async Task RecordAsync(string caller, string tool, Dictionary<string, string> arguments, string outcome, long elapsedMs, string? detail)
     {
         if (audit is null)
         {
@@ -90,7 +101,7 @@ public sealed class ToolCallGuard(RateLimiter limiter, ToolPolicy policy, KafkaC
             {
                 OccurredAt = DateTimeOffset.UtcNow,
                 Cluster = cluster.Name,
-                Caller = "stdio",
+                Caller = caller,
                 Tool = tool,
                 ArgumentsJson = JsonSerializer.Serialize(arguments),
                 Outcome = outcome,
@@ -106,3 +117,6 @@ public sealed class ToolCallGuard(RateLimiter limiter, ToolPolicy policy, KafkaC
 
     private static CallToolResult Error(string message) => new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
 }
+
+/// <summary>Calls per minute allowed for each caller.</summary>
+public sealed record RateLimitOptions(int CallsPerMinute);

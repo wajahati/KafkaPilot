@@ -64,6 +64,15 @@ public sealed class ToolPolicy
     /// <summary>True when the tool's category is enabled and the tool is not individually denied.</summary>
     public bool IsAllowed(string tool) => CategoryOf(tool) is { } category && _enabled.Contains(category) && !_denied.Contains(tool);
 
+    /// <summary>The global policy, narrowed by the caller's own categories.</summary>
+    public bool IsAllowed(string tool, Caller caller) =>
+        IsAllowed(tool) && (caller.Categories is null || (CategoryOf(tool) is { } category && caller.Categories.Contains(category)));
+
+    /// <summary>Why a tool is not available to this caller.</summary>
+    public string Explain(string tool, Caller caller) => IsAllowed(tool) && !IsAllowed(tool, caller)
+        ? $"Tool '{tool}' needs the {CategoryOf(tool)} category, which the API key '{caller.Name}' does not have."
+        : Explain(tool);
+
     /// <summary>Why a tool is not available, in words an agent or person can act on.</summary>
     public string Explain(string tool) => CategoryOf(tool) is not { } category
         ? $"Tool '{tool}' is not covered by the authorization policy, so it is denied."
@@ -76,7 +85,8 @@ public sealed class ToolPolicy
         async (request, cancellationToken) =>
         {
             var result = await next(request, cancellationToken);
-            result.Tools = [.. result.Tools.Where(t => IsAllowed(t.Name))];
+            var caller = Caller.From(request.User);
+            result.Tools = [.. result.Tools.Where(t => IsAllowed(t.Name, caller))];
             return result;
         };
 

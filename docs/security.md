@@ -12,10 +12,14 @@ What is enforced today, what is not, and how to run KafkaPilot safely. Written t
 | No unrestricted topic consumption | Message tools read only allow-listed topics, never internal ones; the default allow-list is empty |
 | Bounded message inspection | Records per call, records scanned, bytes kept per value and bytes read are all capped and configurable |
 | Message redaction | Sensitive fields and patterns are removed before content is returned; search matches redacted text only; content is labelled untrusted |
-| Audit trail | Every tool call, including denied ones, is logged and saved to `audit_logs` with sanitised arguments; retention follows the history retention setting |
+| Audit trail | Every tool call, including denied ones, is logged and saved to `audit_logs` with sanitised arguments and the caller (`stdio`, or the API key name); retention follows the history retention setting |
+| HTTP authentication | Bearer API keys, stored only as SHA-256 hashes, compared in constant time. No keys: the HTTP transport refuses to start. Unauthenticated requests get 401 with a `Bearer` challenge. `/health` is open and reveals nothing |
+| Per-key authorization | A key can be limited to some tool categories. It can only narrow the global policy, never widen it; the tool list and the call check both honour it |
+| DNS rebinding and cross-site requests | `Host` must be on `AllowedHosts` (default loopback names); any request carrying an `Origin` header is refused unless the origin is on `AllowedOrigins` |
+| Safe binding | Loopback by default. Plain HTTP on any other address is refused at startup unless explicitly allowed for use behind a TLS-terminating proxy; https listeners use the standard Kestrel certificate configuration |
 | Input validation | Topic names, group ids, partitions, offsets, limits and queries are validated on every tool and REST endpoint |
 | Timeouts and cancellation | Every Kafka request has a timeout (default 10 s) and accepts cancellation; a read that returns nothing in time is an error, not an empty topic |
-| Rate limiting | Token bucket per server process, `KafkaPilot__RateLimit__CallsPerMinute` (default 120) |
+| Rate limiting | Token bucket per caller (the API key name over HTTP), `KafkaPilot__RateLimit__CallsPerMinute` (default 120); one caller cannot use up another's allowance |
 | stdio hygiene | Logs go to stderr only; stdout carries the MCP protocol |
 | No secrets in errors | Database and metrics-backend failures are reported generically; details stay in the log |
 | No shell execution | No tool runs commands. The failure simulator runs fixed `docker compose` arguments and talks only to localhost |
@@ -26,9 +30,10 @@ What is enforced today, what is not, and how to run KafkaPilot safely. Written t
 |---|---|
 | Write operations and approvals | Not implemented. Planned design: a write tool creates an approval request that a human approves out of band; no MCP tool can approve. Destructive tools stay disabled by default |
 | Per-cluster permissions | One cluster per server process, so permissions are per process |
-| HTTP transport and its authentication | Not implemented (stdio only). The audit `caller` is always `stdio` until it exists |
-| Resources and prompts under the policy | The authorization policy governs tools; resources (cluster, topic and group metadata, rules) are always readable |
-| TLS and SASL | Settings are passed through to librdkafka (`KafkaPilot__Kafka__Properties__security.protocol` and so on) but are **not covered by a test** |
+| OAuth and key management | HTTP uses static API keys. There is no OAuth, key rotation tooling, expiry, or throttling of failed authentications (keys are 256 random bits, so guessing is not practical, but repeated attempts are only logged) |
+| TLS inside the server | The server does not terminate TLS on its own beyond Kestrel's standard configuration; the documented setup is loopback, or a proxy that terminates TLS |
+| Resources and prompts under the policy | The authorization policy governs tools; resources (cluster, topic and group metadata, rules) are readable by any authenticated caller |
+| TLS and SASL to Kafka | Settings are passed through to librdkafka (`KafkaPilot__Kafka__Properties__security.protocol` and so on) but are **not covered by a test** |
 | Redaction guarantees | Redaction is heuristic. A secret with no recognisable shape in free text is not caught. Extra patterns cannot be configured yet |
 
 ## Running it safely
@@ -39,6 +44,8 @@ What is enforced today, what is not, and how to run KafkaPilot safely. Written t
 - **Secrets.** Pass credentials through environment variables or your client's secret store. Do not put them in
   files under source control. The lab's PostgreSQL password `kafkapilot` is a lab default; override
   `POSTGRES_PASSWORD` for anything else.
+- **Treat API keys like passwords.** Give each client its own key (a leaked key can then be removed alone), limit it with
+  `Categories`, and keep the printed key out of source control. Only the hash belongs in configuration.
 - **The Api is for development.** Its `/diagnostics` endpoints have no authentication. Keep them on localhost, as the
   lab's Docker configuration does. The lab also uses plaintext Kafka listeners and anonymous Grafana; it is not a
   production setup.
