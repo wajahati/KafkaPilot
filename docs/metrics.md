@@ -24,3 +24,14 @@ Applications push over OTLP to Prometheus (`--web.enable-otlp-receiver`). Set
 - Broker JMX metrics (throughput, ISR shrink rate, partition size).
 - Poll interval and commit latency.
 - Traces.
+
+## Reading the dashboard
+
+- **Lag steps up and down.** Lag is measured from committed offsets. A consumer that processed records but has not
+  committed yet still shows them as lag, so a healthy consumer's lag can swing by about one commit interval of
+  traffic (the lab consumers commit every 5 s, so a 4 msg/s topic swings by about 20). A trend over several
+  snapshots, as the rules use, smooths this.
+- **p95 latency is interpolated inside histogram buckets.** The demo consumers do about 10 ms of work and the
+  dashboard shows about 24 ms because the true value falls in the 10-25 ms bucket. Narrow the bucket boundaries in
+  the application if you need finer values.
+- **Flat zero panels are correct** for a healthy lab (failures, retries, rebalances).

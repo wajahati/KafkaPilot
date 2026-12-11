@@ -111,6 +111,9 @@ services:
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      # alerting is not used in the lab; this also stops its scheduler logging lock errors
+      GF_UNIFIED_ALERTING_ENABLED: "false"
+      GF_LOG_FILTERS: search-manifest-watcher:error
     volumes:
       - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
 
