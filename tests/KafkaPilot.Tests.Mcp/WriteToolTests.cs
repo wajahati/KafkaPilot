@@ -60,6 +60,27 @@ public class WriteToolTests(ServerFixture server)
         return Ok(await Call(client, tool, new(arguments) { ["approvalId"] = id }));
     }
 
+    /// <summary>Kafka metadata is eventually consistent: a topic just created or resized can be briefly invisible or out of date.</summary>
+    private static async Task<T> Eventually<T>(Func<Task<T>> read, Func<T, bool> done)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                var value = await read();
+                if (done(value) || attempt >= 20)
+                {
+                    return value;
+                }
+            }
+            catch when (attempt < 20)
+            {
+            }
+
+            await Task.Delay(500, Ct);
+        }
+    }
+
     private async Task<List<string>> TopicsAsync()
     {
         using var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = server.BootstrapServers }).Build();
@@ -200,7 +221,7 @@ public class WriteToolTests(ServerFixture server)
         await ApproveAsync(request.GetProperty("approvalId").GetString()!);
         Ok(await Call(client, "alter_topic_config", new() { ["topic"] = topic, ["changes"] = changes, ["approvalId"] = request.GetProperty("approvalId").GetString() }));
 
-        var config = Ok(await Call(client, "get_topic_configuration", new() { ["topic"] = topic }));
+        var config = await Eventually(async () => Ok(await Call(client, "get_topic_configuration", new() { ["topic"] = topic })), c => c.GetProperty("retention.ms").GetString() == "120000");
         Assert.Equal("120000", config.GetProperty("retention.ms").GetString());
     }
 
@@ -247,7 +268,8 @@ public class WriteToolTests(ServerFixture server)
         Assert.Contains("cannot be undone", request.GetProperty("summary").GetString());
         await ApproveAsync(request.GetProperty("approvalId").GetString()!);
         Ok(await Call(client, "increase_partitions", new() { ["topic"] = topic, ["totalPartitions"] = 4, ["approvalId"] = request.GetProperty("approvalId").GetString() }));
-        Assert.Equal(4, Ok(await Call(client, "describe_topic", new() { ["topic"] = topic })).GetProperty("partitions").GetArrayLength());
+        var described = await Eventually(async () => Ok(await Call(client, "describe_topic", new() { ["topic"] = topic })), t => t.GetProperty("partitions").GetArrayLength() == 4);
+        Assert.Equal(4, described.GetProperty("partitions").GetArrayLength());
 
         var lower = await Call(client, "increase_partitions", new() { ["topic"] = topic, ["totalPartitions"] = 3 });
         Assert.Contains("must be above the current 4", Text(lower));

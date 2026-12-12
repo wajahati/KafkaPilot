@@ -15,9 +15,15 @@ public sealed class MessageReader(KafkaClusterOptions options, MessageOptions li
 
     /// <inheritdoc />
     public Task<IReadOnlyList<RawMessage>> ReadAsync(string topic, int partition, long startOffset, long endOffset, int maxMessages, CancellationToken cancellationToken) =>
-        Task.Run<IReadOnlyList<RawMessage>>(() => Read(topic, partition, startOffset, endOffset, maxMessages, cancellationToken), cancellationToken);
+        ReadExplainedAsync(topic, partition, startOffset, endOffset, maxMessages, cancellationToken);
 
-    private List<RawMessage> Read(string topic, int partition, long startOffset, long endOffset, int maxMessages, CancellationToken cancellationToken)
+    private Task<IReadOnlyList<RawMessage>> ReadExplainedAsync(string topic, int partition, long startOffset, long endOffset, int maxMessages, CancellationToken cancellationToken)
+    {
+        var errors = new ClientErrors(options.RequestTimeout * 3);
+        return errors.RunAsync<IReadOnlyList<RawMessage>>(() => Task.Run<IReadOnlyList<RawMessage>>(() => Read(topic, partition, startOffset, endOffset, maxMessages, errors, cancellationToken), cancellationToken));
+    }
+
+    private List<RawMessage> Read(string topic, int partition, long startOffset, long endOffset, int maxMessages, ClientErrors errors, CancellationToken cancellationToken)
     {
         var messages = new List<RawMessage>();
         if (maxMessages <= 0 || startOffset >= endOffset)
@@ -38,6 +44,7 @@ public sealed class MessageReader(KafkaClusterOptions options, MessageOptions li
         };
         using var consumer = new ConsumerBuilder<byte[], byte[]>(config)
             .SetLogHandler((_, m) => logger.Log((LogLevel)m.LevelAs(LogLevelType.MicrosoftExtensionsLogging), "{Facility}: {Message}", m.Facility, m.Message))
+            .SetErrorHandler((_, e) => errors.Record(e))
             .Build();
         consumer.Assign(new TopicPartitionOffset(topic, partition, startOffset));
 
@@ -46,7 +53,20 @@ public sealed class MessageReader(KafkaClusterOptions options, MessageOptions li
         while (messages.Count < maxMessages && bytes < limits.MaxReadBytes && DateTime.UtcNow < deadline)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var result = consumer.Consume(TimeSpan.FromMilliseconds(500));
+            ConsumeResult<byte[], byte[]>? result;
+            try
+            {
+                result = consumer.Consume(TimeSpan.FromMilliseconds(500));
+            }
+            catch (ConsumeException e) when (e.Error.Code is ErrorCode.GroupAuthorizationFailed or ErrorCode.GroupCoordinatorNotAvailable or ErrorCode.NotCoordinatorForGroup or ErrorCode.GroupLoadInProgress)
+            {
+                // The consumer needs a group id to exist but assigns a partition and never joins or commits, so the
+                // group coordinator is irrelevant to it. Without this, whether a read worked depended on whether the
+                // broker's refusal (no permission on the group) arrived before the first record.
+                logger.LogDebug("Ignoring a group coordinator error: {Reason}", e.Error.Reason);
+                continue;
+            }
+
             if (result is null || result.IsPartitionEOF)
             {
                 continue;

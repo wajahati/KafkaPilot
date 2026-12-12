@@ -20,7 +20,8 @@ consumer assignments and offsets, topic and partition diagnostics, rebalance, bo
 resources and seven prompts, message tools (inspect, search, dead letters, failure analysis, metadata) with topic
 allow-list, bounds and redaction, tool-level authorization and an audit trail in the database, write operations (create topic, produce, increase partitions, alter config, reset offsets, delete topic) behind a human
 approval flow with a separate approver key, and the Streamable HTTP transport with API-key
-authentication, per-key authorization, Host and Origin checks, and per-caller rate limits.
+authentication, per-key authorization, Host and Origin checks, and per-caller rate limits, and tests against a
+TLS and SASL broker that enforces ACLs (which also made connection and permission failures name their reason).
 
 ## Next
 
@@ -32,6 +33,6 @@ authentication, per-key authorization, Host and Origin checks, and per-caller ra
 | Broker metrics | JMX exporter: throughput, ISR shrink and expand, partition size; feeds under-replication and hot-partition rules and `get_cluster_metrics` |
 | Traces | OpenTelemetry traces from the demo consumer, to name the slow dependency |
 | Rebalance and DLQ evidence | exception type distribution, dead-letter growth, rebalance history |
-| TLS and SASL tests | against a secured broker |
 | Remove client workarounds | when Confluent.Kafka ships fixes for the three defects in [ADR 3](adr/0003-avoid-coordinator-admin-calls.md) |
 | Multiple clusters | per-cluster configuration and permissions |
+| More Kafka authentication | Kerberos, OAUTHBEARER/OIDC, AWS MSK IAM: untested today |

@@ -149,7 +149,8 @@ Environment variables:
 | `KafkaPilot__Trend__MinSamples` / `__MinSpan` / `__StableRate` | `5` / `00:01:00` / `0.5` offsets per second |
 | `KafkaPilot__Diagnostics__*` | rule thresholds, see [rules](docs/rules.md) |
 
-Keep credentials out of source control. TLS and SASL settings are passed to librdkafka but not yet covered by a test.
+Keep credentials out of source control. SASL PLAIN, SCRAM-SHA-512 and mutual TLS are tested against a real broker; see
+[Connecting to a secured cluster](docs/security.md#connecting-to-a-secured-cluster) for settings and the permissions each tool needs.
 
 ## Documentation
 

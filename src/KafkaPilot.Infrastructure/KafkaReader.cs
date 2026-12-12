@@ -18,6 +18,7 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
     private readonly ILogger<KafkaReader> _logger;
     private readonly IAdminClient _admin;
     private readonly TimeSpan _timeout;
+    private readonly ClientErrors _errors;
 
     /// <summary>Creates a reader for one cluster.</summary>
     public KafkaReader(KafkaClusterOptions options, ILogger<KafkaReader> logger)
@@ -25,26 +26,27 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
         _options = options;
         _logger = logger;
         _timeout = options.RequestTimeout;
+        _errors = new ClientErrors(options.RequestTimeout * 3);
         var config = new AdminClientConfig(new Dictionary<string, string>(options.Properties))
         {
             BootstrapServers = options.BootstrapServers,
         };
         // The default handler writes to the console; stdout belongs to MCP.
-        _admin = new AdminClientBuilder(config).SetLogHandler(Log(logger)).Build();
+        _admin = new AdminClientBuilder(config).SetLogHandler(Log(logger)).SetErrorHandler((_, e) => _errors.Record(e)).Build();
     }
 
     /// <inheritdoc />
-    public async Task<ClusterDescription> DescribeClusterAsync(CancellationToken cancellationToken)
+    public Task<ClusterDescription> DescribeClusterAsync(CancellationToken cancellationToken) => _errors.RunAsync<ClusterDescription>(async () =>
     {
         var result = await _admin.DescribeClusterAsync(new DescribeClusterOptions { RequestTimeout = _timeout }).WaitAsync(cancellationToken);
         return new(
             result.ClusterId,
             result.Controller?.Id,
             [.. result.Nodes.OrderBy(n => n.Id).Select(n => new BrokerInfo(n.Id, n.Host, n.Port, n.Rack))]);
-    }
+    });
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<TopicDescription>> ListTopicsAsync(CancellationToken cancellationToken)
+    public Task<IReadOnlyList<TopicDescription>> ListTopicsAsync(CancellationToken cancellationToken) => _errors.RunAsync<IReadOnlyList<TopicDescription>>(async () =>
     {
         var metadata = await GetMetadataAsync(cancellationToken);
         return [.. metadata.Topics.OrderBy(t => t.Topic, StringComparer.Ordinal).Select(t => new TopicDescription(
@@ -52,10 +54,10 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
             t.Topic.StartsWith("__", StringComparison.Ordinal),
             [.. t.Partitions.OrderBy(p => p.PartitionId).Select(p => new PartitionDescription(
                 p.PartitionId, p.Leader < 0 ? null : p.Leader, p.Replicas, p.InSyncReplicas))]))];
-    }
+    });
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<string, string?>> GetTopicConfigAsync(string topic, CancellationToken cancellationToken)
+    public Task<IReadOnlyDictionary<string, string?>> GetTopicConfigAsync(string topic, CancellationToken cancellationToken) => _errors.RunAsync<IReadOnlyDictionary<string, string?>>(async () =>
     {
         try
         {
@@ -70,14 +72,14 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
         {
             throw new ResourceNotFoundException("Topic", topic);
         }
-    }
+    });
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<string>> ListConsumerGroupsAsync(CancellationToken cancellationToken) =>
-        [.. (await ListGroupsAsync(cancellationToken)).Select(g => g.Group).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+    public Task<IReadOnlyList<string>> ListConsumerGroupsAsync(CancellationToken cancellationToken) => _errors.RunAsync<IReadOnlyList<string>>(async () =>
+        [.. (await ListGroupsAsync(cancellationToken)).Select(g => g.Group).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)]);
 
     /// <inheritdoc />
-    public async Task<ConsumerGroup> DescribeConsumerGroupAsync(string groupId, CancellationToken cancellationToken)
+    public Task<ConsumerGroup> DescribeConsumerGroupAsync(string groupId, CancellationToken cancellationToken) => _errors.RunAsync<ConsumerGroup>(async () =>
     {
         // Not ListGroup(id): it throws NullReferenceException for an unknown group.
         var info = (await ListGroupsAsync(cancellationToken)).FirstOrDefault(g => g.Group == groupId)
@@ -99,10 +101,10 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
             string.IsNullOrEmpty(info.Protocol) ? null : info.Protocol,
             [.. info.Members.Select(m => new GroupMember(
                 m.MemberId, m.ClientId, m.ClientHost, null, ConsumerProtocol.ParseAssignment(m.MemberAssignment)))]);
-    }
+    });
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<PartitionOffsets>> GetGroupOffsetsAsync(string groupId, EndOffsetBasis basis, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<PartitionOffsets>> GetGroupOffsetsAsync(string groupId, EndOffsetBasis basis, CancellationToken cancellationToken) => _errors.RunAsync<IReadOnlyList<PartitionOffsets>>(async () =>
     {
         // Throws ResourceNotFoundException for an unknown group, which otherwise looks like "no commits".
         var group = await DescribeConsumerGroupAsync(groupId, cancellationToken);
@@ -133,10 +135,10 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
 
         static long? Find(Dictionary<TopicPartitionId, long> offsets, TopicPartitionId id) =>
             offsets.TryGetValue(id, out var offset) ? offset : null;
-    }
+    });
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<PartitionOffsets>> GetTopicOffsetsAsync(string topic, EndOffsetBasis basis, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<PartitionOffsets>> GetTopicOffsetsAsync(string topic, EndOffsetBasis basis, CancellationToken cancellationToken) => _errors.RunAsync<IReadOnlyList<PartitionOffsets>>(async () =>
     {
         var metadata = await GetMetadataAsync(cancellationToken);
         var found = metadata.Topics.FirstOrDefault(t => t.Topic == topic) ?? throw new ResourceNotFoundException("Topic", topic);
@@ -145,17 +147,17 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
         var logStart = await ListOffsetsAsync(readable, OffsetSpec.Earliest(), basis, cancellationToken);
         var end = await ListOffsetsAsync(readable, OffsetSpec.Latest(), basis, cancellationToken);
         return [.. partitions.Select(p => new PartitionOffsets(p.Id, null, logStart.TryGetValue(p.Id, out var s) ? s : null, end.TryGetValue(p.Id, out var e) ? e : null))];
-    }
+    });
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<int, long>> GetOffsetsForTimestampAsync(string topic, DateTimeOffset timestamp, CancellationToken cancellationToken)
+    public Task<IReadOnlyDictionary<int, long>> GetOffsetsForTimestampAsync(string topic, DateTimeOffset timestamp, CancellationToken cancellationToken) => _errors.RunAsync<IReadOnlyDictionary<int, long>>(async () =>
     {
         var offsets = await GetTopicOffsetsAsync(topic, EndOffsetBasis.HighWatermark, cancellationToken);
         var readable = offsets.Where(o => o.End is not null).Select(o => o.Id).ToList();
         var found = await ListOffsetsAsync(readable, OffsetSpec.ForTimestamp(timestamp.ToUnixTimeMilliseconds()), EndOffsetBasis.HighWatermark, cancellationToken);
         // ListOffsets answers -1 (dropped by the helper) when no record is that recent: the position is then the end of the log.
         return offsets.Where(o => o.End is not null).ToDictionary(o => o.Id.Partition, o => found.TryGetValue(o.Id, out var offset) ? offset : o.End!.Value);
-    }
+    });
 
     /// <inheritdoc />
     public void Dispose() => _admin.Dispose();
@@ -171,8 +173,10 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
 
     // The consumer uses the inspected group's id only so the broker answers for that group. It never
     // subscribes or assigns, so it cannot join, and auto commit is off, so it cannot commit.
-    private Task<List<TopicPartitionOffset>> CommittedAsync(string groupId, List<TopicPartition> partitions, CancellationToken cancellationToken) =>
-        Task.Run(() =>
+    private Task<List<TopicPartitionOffset>> CommittedAsync(string groupId, List<TopicPartition> partitions, CancellationToken cancellationToken)
+    {
+        var errors = new ClientErrors(_timeout * 3);
+        return errors.RunAsync(() => Task.Run(() =>
         {
             var config = new ConsumerConfig(new Dictionary<string, string>(_options.Properties))
             {
@@ -181,9 +185,10 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
                 EnableAutoCommit = false,
                 EnableAutoOffsetStore = false,
             };
-            using var consumer = new ConsumerBuilder<Ignore, Ignore>(config).SetLogHandler(Log(_logger)).Build();
+            using var consumer = new ConsumerBuilder<Ignore, Ignore>(config).SetLogHandler(Log(_logger)).SetErrorHandler((_, e) => errors.Record(e)).Build();
             return consumer.Committed(partitions, _timeout);
-        }, cancellationToken).WaitAsync(cancellationToken);
+        }, cancellationToken).WaitAsync(cancellationToken));
+    }
 
     // Asks for all topics: naming one can auto-create it on brokers that allow that.
     private Task<Metadata> GetMetadataAsync(CancellationToken cancellationToken) =>

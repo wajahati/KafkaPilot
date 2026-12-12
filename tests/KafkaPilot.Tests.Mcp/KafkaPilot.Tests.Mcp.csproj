@@ -9,6 +9,11 @@
     <PackageReference Include="Testcontainers.PostgreSql" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The secured broker used by the integration tests, shared as source rather than as a project. -->
+    <Compile Include="../KafkaPilot.Tests.Integration/Secure/TestPki.cs" Link="Secure/TestPki.cs" />
+    <Compile Include="../KafkaPilot.Tests.Integration/Secure/SecureKafkaFixture.cs" Link="Secure/SecureKafkaFixture.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../src/KafkaPilot.McpServer/KafkaPilot.McpServer.csproj" />
   </ItemGroup>
 </Project>

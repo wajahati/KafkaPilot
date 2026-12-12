@@ -35,14 +35,64 @@ What is enforced today, what is not, and how to run KafkaPilot safely. Written t
 | OAuth and key management | HTTP uses static API keys. There is no OAuth, key rotation tooling, expiry, or throttling of failed authentications (keys are 256 random bits, so guessing is not practical, but repeated attempts are only logged) |
 | TLS inside the server | The server does not terminate TLS on its own beyond Kestrel's standard configuration; the documented setup is loopback, or a proxy that terminates TLS |
 | Resources and prompts under the policy | The authorization policy governs tools; resources (cluster, topic and group metadata, rules) are readable by any authenticated caller |
-| TLS and SASL to Kafka | Settings are passed through to librdkafka (`KafkaPilot__Kafka__Properties__security.protocol` and so on) but are **not covered by a test** |
+| Other Kafka authentication | SASL PLAIN, SCRAM-SHA-512 and mutual TLS are tested against a real broker (below). Kerberos (GSSAPI), OAUTHBEARER/OIDC, AWS MSK IAM, SCRAM-SHA-256, encrypted private keys, certificate revocation and managed-service quirks (Confluent Cloud, MSK) are passed to librdkafka but **not tested** |
 | Redaction guarantees | Redaction is heuristic. A secret with no recognisable shape in free text is not caught. Extra patterns cannot be configured yet |
+
+## Connecting to a secured cluster
+
+Security settings are passed straight to librdkafka as `KafkaPilot__Kafka__Properties__<name>`; the write connection
+takes the same under `KafkaPilot__KafkaWrite__Properties__<name>`. Every client the server creates (admin, group
+inspection, message reading, writing) uses them.
+
+| Setup | Settings |
+|---|---|
+| SASL over TLS | `security.protocol=SASL_SSL`, `sasl.mechanism=PLAIN` or `SCRAM-SHA-512`, `sasl.username`, `sasl.password`, `ssl.ca.location=<PEM file of the authority that signed the brokers' certificates>` |
+| Mutual TLS | `security.protocol=SSL`, `ssl.ca.location`, `ssl.certificate.location`, `ssl.key.location` (PEM files) |
+
+```bash
+export KafkaPilot__Kafka__BootstrapServers=broker1.example.com:9093
+export KafkaPilot__Kafka__Properties__security.protocol=SASL_SSL
+export KafkaPilot__Kafka__Properties__sasl.mechanism=SCRAM-SHA-512
+export KafkaPilot__Kafka__Properties__sasl.username=kafkapilot
+export KafkaPilot__Kafka__Properties__sasl.password="$(cat /run/secrets/kafkapilot-password)"
+export KafkaPilot__Kafka__Properties__ssl.ca.location=/etc/ssl/kafka-ca.pem
+```
+
+Do not use `SASL_PLAINTEXT` with PLAIN: the password crosses the network in clear. Certificate and hostname checking
+stay on; `ssl.endpoint.identification.algorithm=none` switches the hostname check off and is for throwaway tests only.
+
+**Tested against a real broker** (SASL_SSL with PLAIN and SCRAM-SHA-512, a listener that requires client certificates,
+a certificate valid only for `localhost`, ACLs enforced; run on every build): every read path and every write path
+works; a wrong password, an unknown user, the wrong mechanism, a certificate from an unknown authority, a name that
+is not on the certificate, a missing client certificate and a plaintext client are all refused within the request
+timeout. The refusal names the reason, for example `Local: Timed out (...: SASL authentication error: Authentication failed: Invalid username or password)` or
+`(...: SSL handshake failed: ...certificate verify failed...)`, because librdkafka reports the reason separately from the timeout and
+KafkaPilot joins the two. In the logs and errors the tests capture, passwords never appear. The one refusal that gives no reason is a
+plaintext client on a TLS port: the broker just closes the connection.
+
+**Permissions** (verified with a principal that has exactly these):
+
+| Tool group | Kafka permission needed |
+|---|---|
+| cluster, brokers, topics, partitions, offsets | `Describe` on the topics (a topic the principal may not describe is invisible) |
+| topic configuration | `DescribeConfigs` on the topic |
+| consumer groups, committed offsets and lag | `Describe` on the group, and `Describe` on its topics |
+| message tools | `Read` on the topic |
+| `produce_message` | `Write` and `Describe` on the topic. No cluster permission is needed on Kafka 4.4 |
+| `reset_consumer_offsets` | `Read` on the group. `Describe` alone is refused with "Group authorization failed". Kafka's documentation also asks for `Read` on the topic; only the group part was exercised |
+| `create_topic`, `increase_partitions`, `alter_topic_config`, `delete_topic` | refused for a principal without the matching permission; the permissions themselves were exercised only with a super user |
+
+**What a principal without permission sees.** Kafka does not say "not allowed" when it hides something. A principal
+with no permissions sees a cluster with no topics and no consumer groups, and a lookup by name answers "not found".
+KafkaPilot cannot tell an empty cluster from a hidden one, so it never turns a hidden group or topic into zero lag:
+the lookup fails with "was not found on the cluster, or the Kafka user is not allowed to see it". If the lists are
+unexpectedly empty, check the principal's ACLs first.
 
 ## Running it safely
 
-- **Least privilege.** Use a Kafka principal that has only `Describe` on the cluster, on the topics, and on consumer
-  groups, plus `DescribeConfigs` on topics. Reading committed offsets needs `Describe` on each inspected group.
-  A principal without these will see errors rather than data.
+- **Least privilege.** Give the Kafka principal only what the tools need; the table in
+  [Connecting to a secured cluster](#connecting-to-a-secured-cluster) lists it, verified against a broker that enforces ACLs.
+  A principal without them sees a smaller cluster, not an error, which is why the tools say so when a lookup by name fails.
 - **Secrets.** Pass credentials through environment variables or your client's secret store. Do not put them in
   files under source control. The lab's PostgreSQL password `kafkapilot` is a lab default; override
   `POSTGRES_PASSWORD` for anything else.
