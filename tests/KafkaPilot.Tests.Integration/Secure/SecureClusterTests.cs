@@ -295,7 +295,8 @@ public class SecureClusterTests(SecureKafkaFixture kafka) : IClassFixture<Secure
                 () => reader.DescribeClusterAsync(Ct),
                 () => reader.GetGroupOffsetsAsync(SecureKafkaFixture.Group, EndOffsetBasis.HighWatermark, Ct),
                 () => new MessageReader(options, new MessageOptions(), messageLog).ReadAsync(SecureKafkaFixture.Topic, 0, 0, 3, 3, Ct),
-                () => writer.ProduceAsync(SecureKafkaFixture.Topic, 0, null, [1], Ct),
+                // The append-only topic: the admin login in this loop may really write, and "events" must stay as the fixture left it.
+                () => writer.ProduceAsync(SecureKafkaFixture.Outbox, 0, null, [1], Ct),
             })
             {
                 try { await call(); } catch (Exception e) { seen.Add(e.ToString()); }
