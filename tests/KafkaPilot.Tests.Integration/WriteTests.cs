@@ -3,6 +3,7 @@ using Confluent.Kafka;
 using Confluent.Kafka.Admin;
 using KafkaPilot.Core;
 using KafkaPilot.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -236,5 +237,36 @@ public class KafkaWriterTests(KafkaFixture kafka) : IClassFixture<KafkaFixture>
 
         Assert.Equal(2L, middle[0]);
         Assert.Equal(3L, beyond[0]);
+    }
+}
+
+public class AuditStoreTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    /// <summary>The first write in a process is slow; warming it up must not leave a row, and must be safe to ask for repeatedly.</summary>
+    [Fact]
+    public async Task Warming_up_runs_once_and_leaves_no_trace()
+    {
+        var store = new AuditStore(postgres);
+
+        await Task.WhenAll(store.WarmUpAsync(), store.WarmUpAsync());
+        await store.WarmUpAsync();
+
+        await using var db = postgres.CreateDbContext();
+        Assert.False(await db.AuditLogs.AnyAsync(a => a.Tool == "(warm-up)", Ct));
+        Assert.Same(store.WarmUpAsync(), store.WarmUpAsync());
+    }
+
+    [Fact]
+    public async Task Real_writes_after_a_warm_up_are_kept()
+    {
+        var store = new AuditStore(postgres);
+        await store.WarmUpAsync();
+
+        await store.WriteAsync(new AuditLogRow { Cluster = "c", Caller = "t", Tool = "after-warm-up", ArgumentsJson = "{}", Outcome = "ok", OccurredAt = DateTimeOffset.UtcNow }, Ct);
+
+        await using var db = postgres.CreateDbContext();
+        Assert.True(await db.AuditLogs.AnyAsync(a => a.Tool == "after-warm-up", Ct));
     }
 }
