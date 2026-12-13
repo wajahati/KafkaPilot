@@ -88,7 +88,20 @@ public sealed class ServerFixture : IAsyncLifetime
             GroupId = "workers",
             EnableAutoCommit = false,
         }).Build();
-        consumer.Commit([new TopicPartitionOffset("events", 0, 2)]);
+        // The offsets topic is created on first use, so the very first commit can meet a coordinator that is not ready.
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                consumer.Commit([new TopicPartitionOffset("events", 0, 2)]);
+                break;
+            }
+            catch (KafkaException e) when (attempt < 20 && e.Error.Code is ErrorCode.NotCoordinatorForGroup or ErrorCode.GroupLoadInProgress or ErrorCode.GroupCoordinatorNotAvailable)
+            {
+                await Task.Delay(500);
+            }
+        }
+
         consumer.Close();
 
         Client = await StartClientAsync();
