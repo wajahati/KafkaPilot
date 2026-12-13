@@ -23,6 +23,11 @@ approval flow with a separate approver key, and the Streamable HTTP transport wi
 authentication, per-key authorization, Host and Origin checks, and per-caller rate limits, and tests against a
 TLS and SASL broker that enforces ACLs (which also made connection and permission failures name their reason).
 
+Broker metrics from the brokers' JMX exporter (throughput, ISR shrinks and expands, under-replicated and under-min-ISR
+partitions, partition sizes), with two more rules, `IsrChurn` and `PartitionSizeSkew`, and broker counters as evidence on
+`UnderReplicatedPartitions`. Cluster reads also keep working when the controller broker stops: `DescribeCluster` waits
+3 seconds for the controller, then falls back to the broker list from metadata.
+
 ## Next
 
 | Item | Notes |
@@ -33,5 +38,7 @@ TLS and SASL broker that enforces ACLs (which also made connection and permissio
 | Traces | OpenTelemetry traces from the demo consumer, to name the slow dependency |
 | Rebalance and DLQ evidence | exception type distribution, dead-letter growth, rebalance history |
 | Remove client workarounds | when Confluent.Kafka ships fixes for the three defects in [ADR 3](adr/0003-avoid-coordinator-admin-calls.md) |
+| Lag collection during a broker outage | the older `ListGroups` call asks every broker, so while one is down the collector logs "Lag collection failed; retrying" and stored history has a gap, at the moment lag matters most |
+| Regression test for the controller fallback | the opt-in end-to-end test (`ControllerDownTests`) also passes with the fallback disabled, so it is a smoke test; it needs a way to make the controller wait fail on demand |
 | Multiple clusters | per-cluster configuration and permissions |
 | More Kafka authentication | Kerberos, OAUTHBEARER/OIDC, AWS MSK IAM: untested today |
