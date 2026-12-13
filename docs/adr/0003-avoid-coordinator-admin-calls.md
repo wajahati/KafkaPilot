@@ -16,5 +16,6 @@ list stay unchanged, and calls against an unreachable broker raise errors.
 
 **Consequences.** Groups on the new rebalance protocol (KIP-848) show state `Unknown` and no members; their lag
 still works. `group.instance.id` is not available. Offsets are requested for every partition of every non-internal
-topic. During a broker outage group calls can fail for about 45 seconds, leaving a gap in history. Details in
-[architecture](../architecture.md#client-library-defects).
+topic. Group calls go through a short-lived admin client, because the long-lived one keeps failing them for as long as a broker
+that it saw stop stays down; the stored lag history had no gap in a 60 second broker stop in the lab. A group created during an
+outage is first recorded after it. Details in [architecture](../architecture.md#client-library-defects).

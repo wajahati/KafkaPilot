@@ -1,3 +1,4 @@
+using Confluent.Kafka;
 using KafkaPilot.Core;
 using KafkaPilot.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -95,5 +96,49 @@ public class HistoryTests(PostgresFixture postgres, KafkaFixture kafka) : IClass
 
         var snapshot = Assert.Single(await store.GetAsync("it", KafkaFixture.Group, DateTimeOffset.UtcNow.AddMinutes(-5), Ct));
         Assert.Equal((6L, 1), (snapshot.TotalLag, snapshot.KnownPartitions));
+    }
+
+    // The all-brokers group listing fails as a whole while any one broker is down, which is when lag matters most.
+    [Fact]
+    public async Task Collector_keeps_recording_the_groups_it_saw_last_time_while_listing_groups_fails()
+    {
+        var store = new LagHistoryStore(postgres);
+        var reader = new ListingCanFail(kafka.Reader);
+        using var collector = new LagCollector(reader, store, new DiagnosticStore(postgres), new AuditStore(postgres), new ApprovalStore(postgres), new KafkaClusterOptions { Name = "it-outage" },
+            new HistoryOptions(), TimeProvider.System, NullLogger<LagCollector>.Instance);
+
+        reader.ListingFails = true;
+        await Assert.ThrowsAsync<KafkaException>(() => collector.CollectOnceAsync(Ct));
+
+        reader.ListingFails = false;
+        await collector.CollectOnceAsync(Ct);
+        reader.ListingFails = true;
+        await collector.CollectOnceAsync(Ct);
+
+        var snapshots = await store.GetAsync("it-outage", KafkaFixture.Group, DateTimeOffset.UtcNow.AddMinutes(-5), Ct);
+        Assert.Equal(2, snapshots.Count);
+        Assert.All(snapshots, s => Assert.Equal(6L, s.TotalLag));
+    }
+
+    private sealed class ListingCanFail(IKafkaReader inner) : IKafkaReader
+    {
+        public bool ListingFails { get; set; }
+
+        public Task<IReadOnlyList<string>> ListConsumerGroupsAsync(CancellationToken cancellationToken) =>
+            ListingFails ? throw new KafkaException(new Error(ErrorCode.Local_Transport)) : inner.ListConsumerGroupsAsync(cancellationToken);
+
+        public Task<ClusterDescription> DescribeClusterAsync(CancellationToken cancellationToken) => inner.DescribeClusterAsync(cancellationToken);
+
+        public Task<IReadOnlyList<TopicDescription>> ListTopicsAsync(CancellationToken cancellationToken) => inner.ListTopicsAsync(cancellationToken);
+
+        public Task<IReadOnlyDictionary<string, string?>> GetTopicConfigAsync(string topic, CancellationToken cancellationToken) => inner.GetTopicConfigAsync(topic, cancellationToken);
+
+        public Task<ConsumerGroup> DescribeConsumerGroupAsync(string groupId, CancellationToken cancellationToken) => inner.DescribeConsumerGroupAsync(groupId, cancellationToken);
+
+        public Task<IReadOnlyList<PartitionOffsets>> GetTopicOffsetsAsync(string topic, EndOffsetBasis basis, CancellationToken cancellationToken) => inner.GetTopicOffsetsAsync(topic, basis, cancellationToken);
+
+        public Task<IReadOnlyDictionary<int, long>> GetOffsetsForTimestampAsync(string topic, DateTimeOffset timestamp, CancellationToken cancellationToken) => inner.GetOffsetsForTimestampAsync(topic, timestamp, cancellationToken);
+
+        public Task<IReadOnlyList<PartitionOffsets>> GetGroupOffsetsAsync(string groupId, EndOffsetBasis basis, CancellationToken cancellationToken) => inner.GetGroupOffsetsAsync(groupId, basis, cancellationToken);
     }
 }

@@ -135,7 +135,7 @@ Samples before an offset reset are ignored, and partitions without complete offs
 
 - Write tools change only allow-listed topics, one approved request at a time. Bulk operations, ACLs, quotas and partition reassignment are not offered.
 - Message reads cover the most recent records only; older records are not searched, and each result says how many were.
-- Consumer group calls can fail for about 40-50 s after a broker stops, and history has a gap of that size. A client library defect that crashed the process in this situation is avoided; see [architecture](architecture.md#client-library-defects).
+- Consumer group calls kept working in the lab while one of three brokers was stopped for 60 s. A client library defect that crashed the process in this situation is avoided; see [architecture](architecture.md#client-library-defects).
 
 - One cluster per server process.
 - On KRaft, the controller id is a broker chosen for client routing, not the quorum leader.

@@ -27,13 +27,11 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
         _logger = logger;
         _timeout = options.RequestTimeout;
         _errors = new ClientErrors(options.RequestTimeout * 3);
-        var config = new AdminClientConfig(new Dictionary<string, string>(options.Properties))
-        {
-            BootstrapServers = options.BootstrapServers,
-        };
         // The default handler writes to the console; stdout belongs to MCP.
-        _admin = new AdminClientBuilder(config).SetLogHandler(Log(logger)).SetErrorHandler((_, e) => _errors.Record(e)).Build();
+        _admin = new AdminClientBuilder(AdminConfig()).SetLogHandler(Log(logger)).SetErrorHandler((_, e) => _errors.Record(e)).Build();
     }
+
+    private AdminClientConfig AdminConfig() => new(new Dictionary<string, string>(_options.Properties)) { BootstrapServers = _options.BootstrapServers };
 
     // DescribeCluster goes to the controller broker the client last heard of. When that broker has just died the call waits
     // for a metadata refresh (10 s on a host network, 45 s in the Docker lab), which is exactly when someone asks what is wrong
@@ -96,9 +94,7 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
     /// <inheritdoc />
     public Task<ConsumerGroup> DescribeConsumerGroupAsync(string groupId, CancellationToken cancellationToken) => _errors.RunAsync<ConsumerGroup>(async () =>
     {
-        // Not ListGroup(id): it throws NullReferenceException for an unknown group.
-        var info = (await ListGroupsAsync(cancellationToken)).FirstOrDefault(g => g.Group == groupId)
-            ?? throw new ResourceNotFoundException("Consumer group", groupId);
+        var info = await ListGroupAsync(groupId, cancellationToken) ?? throw new ResourceNotFoundException("Consumer group", groupId);
         if (info.Error.IsError)
         {
             throw new KafkaException(info.Error);
@@ -183,8 +179,28 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
     // Not ListGroupsAsync/ListConsumerGroupsAsync: in Confluent.Kafka 2.16.0 that one frees result errors
     // twice and kills the process when a broker does not answer (confluent-kafka-dotnet issue 2691).
     private async Task<List<GroupInfo>> ListGroupsAsync(CancellationToken cancellationToken) =>
-        [.. (await Task.Run(() => _admin.ListGroups(_timeout), cancellationToken).WaitAsync(cancellationToken))
-            .Where(g => g.ProtocolType is "consumer" or "" or null)];
+        [.. (await WithNewAdminAsync(admin => admin.ListGroups(_timeout), cancellationToken)).Where(g => g.ProtocolType is "consumer" or "" or null)];
+
+    // An unknown group comes back as null.
+    private async Task<GroupInfo?> ListGroupAsync(string groupId, CancellationToken cancellationToken)
+    {
+        var info = await WithNewAdminAsync(admin => admin.ListGroup(groupId, _timeout), cancellationToken);
+        return info?.Group == groupId && info.ProtocolType is "consumer" or "" or null ? info : null;
+    }
+
+    // Measured in the lab: a long-lived client that had seen a broker stop failed both calls above for the whole outage
+    // (over two minutes), while a new client answered. So group calls go through a new client, as CommittedAsync does
+    // with a consumer. The metadata request first waits for it to connect.
+    private Task<T> WithNewAdminAsync<T>(Func<IAdminClient, T> call, CancellationToken cancellationToken)
+    {
+        var errors = new ClientErrors(_timeout * 3);
+        return errors.RunAsync(() => Task.Run(() =>
+        {
+            using var admin = new AdminClientBuilder(AdminConfig()).SetLogHandler(Log(_logger)).SetErrorHandler((_, e) => errors.Record(e)).Build();
+            admin.GetMetadata(_timeout);
+            return call(admin);
+        }, cancellationToken).WaitAsync(cancellationToken));
+    }
 
     // The consumer uses the inspected group's id only so the broker answers for that group. It never
     // subscribes or assigns, so it cannot join, and auto commit is off, so it cannot commit.

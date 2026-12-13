@@ -50,7 +50,7 @@ public class ControllerDownTests
         }
     }
 
-    private static async Task<string> Docker(params string[] arguments)
+    internal static async Task<string> Docker(params string[] arguments)
     {
         var start = new ProcessStartInfo("docker") { RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in arguments)

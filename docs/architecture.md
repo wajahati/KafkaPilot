@@ -118,7 +118,7 @@ Verified: the real collector went through six broker stop/start cycles with no r
 What the older calls cost:
 - A listed group with state `Dead`, no protocol type and no members is a group on the new rebalance protocol (KIP-848). Its state is reported as `Unknown`, and members are not shown. Lag still works.
 - `group.instance.id` is not available.
-- While a broker is down, group calls can fail for about 40-50 s, so history has a gap of that size.
+- A long-lived admin client that saw a broker stop failed `ListGroups` and `ListGroup(id)` for the whole outage (measured over two minutes); a new client answered. Group calls therefore use a short-lived admin client (a few extra connections per call), as offsets already use a short-lived consumer. In the lab, with one broker stopped for 60 s, the collector kept recording every 15 s with no warnings; the E2E test `GroupReadsDuringOutageTests` covers it. The collector also keeps the group ids from its last successful listing and uses them if a listing fails. A group created during an outage waits for the next successful listing.
 - Offsets are requested for every partition of every non-internal topic, since no call lists the topics a group committed to.
 - The principal needs `Describe` on each inspected group.
 

@@ -46,6 +46,10 @@ public sealed class LagCollector(
     private readonly DateTimeOffset _started = clock.GetUtcNow();
     private DateTimeOffset? _lastPass;
 
+    // The groups listed by the last pass that could list them. ponytail: in memory, so a restart while the listing
+    // is failing has nothing to fall back on; persist the ids if that matters.
+    private IReadOnlyList<string> _knownGroups = [];
+
     // Three missed passes, with a floor so one slow request does not count.
     private TimeSpan StaleAfter => TimeSpan.FromSeconds(Math.Max(60, 3 * options.Interval.TotalSeconds));
 
@@ -56,7 +60,7 @@ public sealed class LagCollector(
     public async Task CollectOnceAsync(CancellationToken cancellationToken)
     {
         // ponytail: one group after another; parallelise if a pass outlasts the interval.
-        foreach (var groupId in await kafka.ListConsumerGroupsAsync(cancellationToken))
+        foreach (var groupId in await ListGroupsAsync(cancellationToken))
         {
             try
             {
@@ -77,6 +81,21 @@ public sealed class LagCollector(
         await audit.PruneAsync(clock.GetUtcNow() - options.Retention, cancellationToken);
         await approvals.PruneAsync(clock.GetUtcNow() - options.Retention, cancellationToken);
         _lastPass = clock.GetUtcNow();
+    }
+
+    // Listing asks every broker and fails as a whole while one is down. Reading one group asks only its coordinator,
+    // so the groups seen last time keep being recorded through an outage. A group created during it waits for the next listing.
+    private async Task<IReadOnlyList<string>> ListGroupsAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return _knownGroups = await kafka.ListConsumerGroupsAsync(cancellationToken);
+        }
+        catch (Exception e) when (e is not OperationCanceledException && _knownGroups.Count > 0)
+        {
+            logger.LogWarning(e, "Could not list consumer groups; recording the {Count} groups seen last time", _knownGroups.Count);
+            return _knownGroups;
+        }
     }
 
     /// <inheritdoc />
