@@ -32,6 +32,9 @@ Lag history keeps recording while a broker is down. Group calls go through a sho
 falls back to the groups it saw last time when listing fails; a group created during an outage is recorded after it.
 Checked in the lab with one broker stopped for 60 seconds, and covered by an opt-in end-to-end test.
 
+The controller fallback has a regression test (opt-in, in the lab): it pauses the broker the client routes DescribeCluster to and
+fails if the call waits the full request timeout.
+
 ## Next
 
 | Item | Notes |
@@ -42,6 +45,5 @@ Checked in the lab with one broker stopped for 60 seconds, and covered by an opt
 | Traces | OpenTelemetry traces from the demo consumer, to name the slow dependency |
 | Rebalance and DLQ evidence | exception type distribution, dead-letter growth, rebalance history |
 | Remove client workarounds | when Confluent.Kafka ships fixes for the three defects in [ADR 3](adr/0003-avoid-coordinator-admin-calls.md) |
-| Regression test for the controller fallback | the opt-in end-to-end test (`ControllerDownTests`) also passes with the fallback disabled, so it is a smoke test; it needs a way to make the controller wait fail on demand |
 | Multiple clusters | per-cluster configuration and permissions |
 | More Kafka authentication | Kerberos, OAUTHBEARER/OIDC, AWS MSK IAM: untested today |
