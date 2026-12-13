@@ -27,7 +27,7 @@ public sealed class DiagnosticsTools(EvidenceCollector collector, DiagnosticEngi
     }
 
     [McpServerTool(Name = "run_cluster_diagnostics", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Run the cluster-level rules: offline and under-replicated partitions.")]
+    [Description("Run the cluster-level rules: offline and under-replicated partitions, and, when broker metrics are available, ISR churn and partition size skew.")]
     public async Task<DiagnosticReport> RunClusterDiagnostics(CancellationToken cancellationToken)
     {
         var (context, gaps) = await collector.CollectClusterAsync(cancellationToken);
@@ -35,7 +35,7 @@ public sealed class DiagnosticsTools(EvidenceCollector collector, DiagnosticEngi
     }
 
     [McpServerTool(Name = "run_topic_diagnostics", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Run the partition rules (offline, under-replicated) over one topic.")]
+    [Description("Run the partition rules (offline, under-replicated, and size skew when broker metrics are available) over one topic.")]
     public async Task<DiagnosticReport> RunTopicDiagnostics([Description("Topic name.")] string topic, CancellationToken cancellationToken)
     {
         ValidateTopic(topic);

@@ -18,7 +18,7 @@ public sealed record PartitionDistribution(IReadOnlyList<BrokerLoad> Brokers, in
 public sealed record ClusterStatistics(
     int Brokers, int Topics, int InternalTopics, int Partitions, int Replicas,
     IReadOnlyDictionary<int, int> PartitionsByReplicationFactor, int UnderReplicatedPartitions, int OfflinePartitions,
-    IReadOnlyList<string> NotCollected);
+    IReadOnlyList<BrokerMetrics>? BrokerMetrics, IReadOnlyList<string> NotCollected);
 
 /// <summary>Distribution and statistics from metadata. Pure functions.</summary>
 public static class ClusterAnalysis
@@ -42,8 +42,9 @@ public static class ClusterAnalysis
         return new(loads, leaderSkew, replicaSkew, leaderSkew <= 1 && replicaSkew <= 1, nonPreferred, partitions.Count);
     }
 
-    /// <summary>Counts over the whole cluster.</summary>
-    public static ClusterStatistics Statistics(ClusterDescription cluster, IReadOnlyList<TopicDescription> topics)
+    /// <summary>Counts over the whole cluster, with broker metrics when they were read; <paramref name="notCollected"/> says what is missing.</summary>
+    public static ClusterStatistics Statistics(
+        ClusterDescription cluster, IReadOnlyList<TopicDescription> topics, IReadOnlyList<BrokerMetrics>? brokers = null, IReadOnlyList<string>? notCollected = null)
     {
         var partitions = topics.SelectMany(t => t.Partitions).ToList();
         return new(
@@ -55,6 +56,7 @@ public static class ClusterAnalysis
             partitions.GroupBy(p => p.Replicas.Count).OrderBy(g => g.Key).ToDictionary(g => g.Key, g => g.Count()),
             partitions.Count(p => p.IsUnderReplicated),
             partitions.Count(p => p.IsOffline),
-            ["Throughput, request rates and ISR change rates: need a JMX exporter, which is not collected yet."]);
+            brokers,
+            notCollected ?? ["Broker metrics (throughput, ISR changes, log sizes) were not read."]);
     }
 }

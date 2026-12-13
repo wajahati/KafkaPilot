@@ -12,6 +12,8 @@ namespace KafkaPilot.Diagnostics;
 /// <param name="MetricsWindow">Window the metrics cover.</param>
 /// <param name="TopicRetentionMs">retention.ms per topic; null for unlimited or unknown.</param>
 /// <param name="CollectedAt">When the evidence was gathered.</param>
+/// <param name="Brokers">Broker-reported metrics over <paramref name="MetricsWindow"/>, or null when none were read.</param>
+/// <param name="PartitionSizes">Log size per partition from the brokers, or null when none were read.</param>
 public sealed record DiagnosticContext(
     ClusterDescription? Cluster,
     IReadOnlyList<TopicDescription> Topics,
@@ -21,7 +23,9 @@ public sealed record DiagnosticContext(
     ConsumerMetrics? Metrics,
     TimeSpan MetricsWindow,
     IReadOnlyDictionary<string, long?> TopicRetentionMs,
-    DateTimeOffset CollectedAt);
+    DateTimeOffset CollectedAt,
+    IReadOnlyList<BrokerMetrics>? Brokers = null,
+    IReadOnlyList<PartitionSize>? PartitionSizes = null);
 
 /// <summary>A deterministic rule: same context, same findings.</summary>
 public interface IDiagnosticRule
@@ -36,7 +40,7 @@ public interface IDiagnosticRule
 /// <summary>Runs rules over collected evidence.</summary>
 public sealed class DiagnosticEngine(IEnumerable<IDiagnosticRule> rules)
 {
-    /// <summary>The ten built-in rules.</summary>
+    /// <summary>The twelve built-in rules.</summary>
     public static DiagnosticEngine Default(DiagnosticOptions options) => new(
     [
         new ConsumerGroupInactive(),
@@ -45,6 +49,8 @@ public sealed class DiagnosticEngine(IEnumerable<IDiagnosticRule> rules)
         new PartitionLagImbalance(options),
         new PartitionOffline(),
         new UnderReplicatedPartitions(),
+        new IsrChurn(options),
+        new PartitionSizeSkew(options),
         new FrequentConsumerRebalances(options),
         new ConsumerProcessingErrors(options),
         new PossibleDownstreamDependencyBottleneck(options),

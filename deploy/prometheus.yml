@@ -1,4 +1,4 @@
-# Applications push metrics over OTLP, so there is nothing to scrape except Prometheus itself.
+# Applications push metrics over OTLP. Prometheus scrapes itself and the brokers' JMX exporter.
 global:
   scrape_interval: 15s
 otlp:
@@ -10,3 +10,12 @@ scrape_configs:
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]
+  # broker_id must equal the broker's node id: KafkaPilot joins these series to the cluster by it.
+  - job_name: kafka
+    static_configs:
+      - targets: ["kafka-1:7071"]
+        labels: { broker_id: "1" }
+      - targets: ["kafka-2:7071"]
+        labels: { broker_id: "2" }
+      - targets: ["kafka-3:7071"]
+        labels: { broker_id: "3" }

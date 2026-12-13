@@ -16,7 +16,7 @@ public enum HealthStatus
 /// <summary>Cluster health derived from one metadata snapshot.</summary>
 public sealed record ClusterHealthReport(
     HealthStatus Status,
-    string ClusterId,
+    string? ClusterId,
     int OnlineBrokers,
     IReadOnlyList<int> MissingBrokerIds,
     int Topics,

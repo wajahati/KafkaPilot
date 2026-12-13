@@ -26,8 +26,10 @@ builder.Services.AddSingleton<AuditStore>();
 builder.Services.AddSingleton<ApprovalStore>();
 if (builder.Configuration["KafkaPilot:Prometheus:Url"] is { Length: > 0 } prometheus)
 {
-    builder.Services.AddSingleton<IConsumerMetricsSource>(new PrometheusMetricsSource(
-        new HttpClient { BaseAddress = new Uri(prometheus.TrimEnd('/') + "/"), Timeout = TimeSpan.FromSeconds(10) }));
+    var source = new PrometheusMetricsSource(
+        new HttpClient { BaseAddress = new Uri(prometheus.TrimEnd('/') + "/"), Timeout = TimeSpan.FromSeconds(10) });
+    builder.Services.AddSingleton<IConsumerMetricsSource>(source);
+    builder.Services.AddSingleton<IBrokerMetricsSource>(source);
 }
 
 builder.Services.AddSingleton(builder.Configuration.GetSection("KafkaPilot:Trend").Get<TrendOptions>() ?? new TrendOptions());
@@ -36,7 +38,7 @@ builder.Services.AddSingleton(services => DiagnosticEngine.Default(services.GetR
 builder.Services.AddSingleton(services => new EvidenceCollector(
     services.GetRequiredService<IKafkaReader>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<TrendOptions>(),
     services.GetRequiredService<DiagnosticOptions>(), services.GetRequiredService<KafkaClusterOptions>().Name,
-    services.GetRequiredService<ILagHistoryStore>(), services.GetService<IConsumerMetricsSource>()));
+    services.GetRequiredService<ILagHistoryStore>(), services.GetService<IConsumerMetricsSource>(), services.GetService<IBrokerMetricsSource>()));
 builder.Services.AddSingleton<LagCollector>();
 builder.Services.AddHostedService(services => services.GetRequiredService<LagCollector>());
 builder.Services.AddOpenTelemetry()

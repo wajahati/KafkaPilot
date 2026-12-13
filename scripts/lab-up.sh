@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-docker compose up -d --wait kafka-1 kafka-2 kafka-3
+docker compose up -d --build --wait kafka-1 kafka-2 kafka-3
 
 # name:partitions (consumers dead-letter to <topic>-dlq)
 for spec in orders:6 payments:3 notifications:3 orders-dlq:3 payments-dlq:3 notifications-dlq:3 retry-events:3; do

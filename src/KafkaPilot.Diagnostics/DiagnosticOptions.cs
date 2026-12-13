@@ -30,6 +30,18 @@ public sealed class DiagnosticOptions
     /// <summary>Estimated age of the oldest unread record, as a share of retention, that raises a warning.</summary>
     public double RetentionRiskFraction { get; set; } = 0.8;
 
+    /// <summary>Window over which broker metrics are measured for cluster and topic runs.</summary>
+    public TimeSpan BrokerMetricsWindow { get; set; } = TimeSpan.FromMinutes(15);
+
+    /// <summary>ISR shrinks on one broker within the window that count as churn (a single shrink is normal during a restart).</summary>
+    public double IsrShrinkThreshold { get; set; } = 3;
+
+    /// <summary>Largest partition of a topic divided by the median partition size.</summary>
+    public double PartitionSizeRatio { get; set; } = 3;
+
+    /// <summary>A partition must hold at least this many bytes to count as skewed.</summary>
+    public long MinPartitionSizeBytes { get; set; } = 1024 * 1024;
+
     /// <summary>History whose newest snapshot is older than this is treated as stale.</summary>
     public TimeSpan HistoryMaxAge { get; set; } = TimeSpan.FromSeconds(60);
 }

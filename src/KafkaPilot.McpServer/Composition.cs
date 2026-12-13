@@ -46,8 +46,10 @@ public static class Composition
     }
     if (builder.Configuration["KafkaPilot:Prometheus:Url"] is { Length: > 0 } prometheus)
     {
-        builder.Services.AddSingleton<IConsumerMetricsSource>(new PrometheusMetricsSource(
-            new HttpClient { BaseAddress = new Uri(prometheus.TrimEnd('/') + "/"), Timeout = TimeSpan.FromSeconds(10) }));
+        var source = new PrometheusMetricsSource(
+            new HttpClient { BaseAddress = new Uri(prometheus.TrimEnd('/') + "/"), Timeout = TimeSpan.FromSeconds(10) });
+        builder.Services.AddSingleton<IConsumerMetricsSource>(source);
+        builder.Services.AddSingleton<IBrokerMetricsSource>(source);
     }
 
     builder.Services.AddSingleton(builder.Configuration.GetSection("KafkaPilot:Diagnostics").Get<DiagnosticOptions>() ?? new DiagnosticOptions());
@@ -55,7 +57,7 @@ public static class Composition
     builder.Services.AddSingleton(services => new EvidenceCollector(
         services.GetRequiredService<IKafkaReader>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<TrendOptions>(),
         services.GetRequiredService<DiagnosticOptions>(), services.GetRequiredService<KafkaClusterOptions>().Name,
-        services.GetService<ILagHistoryStore>(), services.GetService<IConsumerMetricsSource>()));
+        services.GetService<ILagHistoryStore>(), services.GetService<IConsumerMetricsSource>(), services.GetService<IBrokerMetricsSource>()));
     var messageOptions = builder.Configuration.GetSection("KafkaPilot:Messages").Get<MessageOptions>() ?? new MessageOptions();
     builder.Services.AddSingleton(messageOptions);
     builder.Services.AddSingleton(new TopicAllowList(messageOptions.AllowedTopics));

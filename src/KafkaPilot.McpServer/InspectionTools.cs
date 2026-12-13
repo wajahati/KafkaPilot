@@ -8,7 +8,7 @@ namespace KafkaPilot.McpServer;
 
 /// <summary>Read-only views of brokers, partitions, durability and group assignments.</summary>
 [McpServerToolType]
-public sealed class InspectionTools(IKafkaReader kafka, TimeProvider clock)
+public sealed class InspectionTools(IKafkaReader kafka, TimeProvider clock, IBrokerMetricsSource? brokerMetrics = null)
 {
     [McpServerTool(Name = "get_broker_details", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
     [Description("One broker: address, rack, and what it holds (leaders, replicas, in-sync replicas, topics). Broker configuration is not read.")]
@@ -25,9 +25,21 @@ public sealed class InspectionTools(IKafkaReader kafka, TimeProvider clock)
     }
 
     [McpServerTool(Name = "get_cluster_metrics", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Cluster-wide counts from metadata: brokers, topics, partitions, replicas, replication factors, under-replicated and offline partitions. Throughput and request metrics are not collected.")]
-    public async Task<ClusterStatistics> GetClusterMetrics(CancellationToken cancellationToken) =>
-        ClusterAnalysis.Statistics(await kafka.DescribeClusterAsync(cancellationToken), await kafka.ListTopicsAsync(cancellationToken));
+    [Description("Cluster-wide counts from metadata (brokers, topics, partitions, replicas, replication factors, under-replicated and offline partitions) and, when the brokers' JMX exporter is scraped by Prometheus, each broker's throughput, ISR shrinks and expands, under-replicated partitions and log size. Null broker fields were not reported (unknown, not zero); notCollected says what is missing.")]
+    public async Task<ClusterStatistics> GetClusterMetrics(
+        [Description("Window for broker rates and counts, 1 to 1440 minutes.")] int minutes = 15,
+        CancellationToken cancellationToken = default)
+    {
+        if (minutes is < 1 or > 1440)
+        {
+            throw new McpException("minutes must be between 1 and 1440.");
+        }
+
+        var cluster = await kafka.DescribeClusterAsync(cancellationToken);
+        var topics = await kafka.ListTopicsAsync(cancellationToken);
+        var (brokers, _, gaps) = await BrokerEvidence.ReadAsync(brokerMetrics, cluster.Brokers.Select(b => b.Id), TimeSpan.FromMinutes(minutes), cancellationToken);
+        return ClusterAnalysis.Statistics(cluster, topics, brokers, gaps);
+    }
 
     [McpServerTool(Name = "get_partition_details", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
     [Description("One partition: leader, replicas, in-sync replicas, whether the leader is the preferred replica, and log start and end offsets.")]

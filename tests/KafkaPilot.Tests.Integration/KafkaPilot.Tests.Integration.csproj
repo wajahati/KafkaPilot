@@ -10,5 +10,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/KafkaPilot.Infrastructure/KafkaPilot.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/KafkaPilot.Diagnostics/KafkaPilot.Diagnostics.csproj" />
   </ItemGroup>
 </Project>

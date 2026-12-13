@@ -10,7 +10,8 @@ x-otlp: &otlp
   OTEL_METRIC_EXPORT_INTERVAL: "5000"
 
 x-broker: &broker
-  image: apache/kafka:4.4.0
+  image: kafkapilot-broker
+  pull_policy: never # built from deploy/kafka by kafka-1
   restart: unless-stopped
   healthcheck:
     test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:29092 >/dev/null 2>&1"]
@@ -40,6 +41,8 @@ x-broker-env: &broker-env
 services:
   kafka-1:
     <<: *broker
+    # Apache Kafka plus the Prometheus JMX exporter (metrics on :7071 inside the network).
+    build: deploy/kafka
     ports: ["127.0.0.1:9092:9092"]
     environment:
       <<: *broker-env

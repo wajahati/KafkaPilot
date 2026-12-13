@@ -35,14 +35,29 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
         _admin = new AdminClientBuilder(config).SetLogHandler(Log(logger)).SetErrorHandler((_, e) => _errors.Record(e)).Build();
     }
 
+    // DescribeCluster goes to the controller broker the client last heard of. When that broker has just died the call waits
+    // for a metadata refresh (10 s on a host network, 45 s in the Docker lab), which is exactly when someone asks what is wrong
+    // with the cluster. So it gets a short time, and any live broker's metadata answers instead.
+    private static readonly TimeSpan DescribeClusterWait = TimeSpan.FromSeconds(3);
+    private string? _clusterId;
+
     /// <inheritdoc />
     public Task<ClusterDescription> DescribeClusterAsync(CancellationToken cancellationToken) => _errors.RunAsync<ClusterDescription>(async () =>
     {
-        var result = await _admin.DescribeClusterAsync(new DescribeClusterOptions { RequestTimeout = _timeout }).WaitAsync(cancellationToken);
-        return new(
-            result.ClusterId,
-            result.Controller?.Id,
-            [.. result.Nodes.OrderBy(n => n.Id).Select(n => new BrokerInfo(n.Id, n.Host, n.Port, n.Rack))]);
+        try
+        {
+            var result = await _admin.DescribeClusterAsync(new DescribeClusterOptions { RequestTimeout = _timeout < DescribeClusterWait ? _timeout : DescribeClusterWait }).WaitAsync(cancellationToken);
+            _clusterId = result.ClusterId;
+            return new(
+                result.ClusterId,
+                result.Controller?.Id,
+                [.. result.Nodes.OrderBy(n => n.Id).Select(n => new BrokerInfo(n.Id, n.Host, n.Port, n.Rack))]);
+        }
+        catch (KafkaException e) when (e.Error.Code == ErrorCode.Local_TimedOut)
+        {
+            var metadata = await GetMetadataAsync(cancellationToken);
+            return new(_clusterId, null, [.. metadata.Brokers.OrderBy(b => b.BrokerId).Select(b => new BrokerInfo(b.BrokerId, b.Host, b.Port, null))]);
+        }
     });
 
     /// <inheritdoc />

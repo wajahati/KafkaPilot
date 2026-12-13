@@ -32,6 +32,8 @@ unreadable topic config). **No findings plus gaps does not mean healthy.**
 | `FrequentConsumerRebalances` | at least `RebalanceCountThreshold` (3) assignments in the window | observation | application metrics |
 | `ConsumerProcessingErrors` | failed attempts reported. Severity by share of attempts: `ErrorRatioWarning` 1%, `ErrorRatioCritical` 10% | observation | application metrics |
 | `PossibleDownstreamDependencyBottleneck` | dependency is at least `DependencyShare` (50%) of p95 processing time while consumption is short or lag grows | **inference** | application metrics with dependency latency |
+| `IsrChurn` | a broker's leaders dropped followers from the ISR at least `IsrShrinkThreshold` (3) times in `BrokerMetricsWindow` (15 min) | observation | broker metrics |
+| `PartitionSizeSkew` | largest partition of a topic (3+ reporting partitions) is at least `PartitionSizeRatio` (3) times the median and `MinPartitionSizeBytes` (1 MiB). `Info` | observation | broker metrics |
 | `ReplayRetentionRisk` | `Critical` observation if retention already deleted unread records. `Warning` inference if backlog divided by ingress reaches `RetentionRiskFraction` (80%) of `retention.ms` | observation / inference | committed offsets. Retention and history for the estimate |
 
 A rule that lacks its required evidence stays silent and the gap is listed; it does not guess.
@@ -46,4 +48,4 @@ A rule that lacks its required evidence stays silent and the gap is listed; it d
 - Rebalances are counted from application metrics only; there is no broker-side rebalance history.
 - Exception types and dead-letter growth are not collected yet.
 - The retention estimate assumes a steady incoming rate; the real age of the oldest unread record needs message inspection, which is not built yet.
-- Broker-level metrics (ISR shrink rate, throughput) need a JMX exporter, which is not built yet.
+- Broker counters are not per partition: they say a leader dropped followers, not which partitions or why.

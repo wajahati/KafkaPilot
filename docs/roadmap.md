@@ -30,7 +30,6 @@ TLS and SASL broker that enforces ACLs (which also made connection and permissio
 | OAuth for HTTP | instead of static API keys; key rotation and expiry |
 | Per-cluster permissions | with multiple clusters |
 | Approval workflow | a UI or chat integration for approvers, notifications, multi-person approval, approver roles |
-| Broker metrics | JMX exporter: throughput, ISR shrink and expand, partition size; feeds under-replication and hot-partition rules and `get_cluster_metrics` |
 | Traces | OpenTelemetry traces from the demo consumer, to name the slow dependency |
 | Rebalance and DLQ evidence | exception type distribution, dead-letter growth, rebalance history |
 | Remove client workarounds | when Confluent.Kafka ships fixes for the three defects in [ADR 3](adr/0003-avoid-coordinator-admin-calls.md) |

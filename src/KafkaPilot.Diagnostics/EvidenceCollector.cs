@@ -14,7 +14,8 @@ public sealed class EvidenceCollector(
     DiagnosticOptions diagnostics,
     string cluster,
     ILagHistoryStore? history = null,
-    IConsumerMetricsSource? metrics = null)
+    IConsumerMetricsSource? metrics = null,
+    IBrokerMetricsSource? brokerMetrics = null)
 {
     /// <summary>Evidence for one consumer group over the trailing window.</summary>
     public async Task<(DiagnosticContext Context, IReadOnlyList<string> Gaps)> CollectGroupAsync(
@@ -63,8 +64,8 @@ public sealed class EvidenceCollector(
             }
         }
 
-        List<string> gaps = ["Broker-level metrics (ISR shrink and expand rates, throughput) are not collected yet."];
-        return (new(clusterInfo, [found], null, null, null, null, TimeSpan.Zero, new Dictionary<string, long?>(), now), gaps);
+        var (brokers, sizes, gaps) = await BrokerEvidence.ReadAsync(brokerMetrics, clusterInfo.Brokers.Select(b => b.Id), diagnostics.BrokerMetricsWindow, cancellationToken);
+        return (new(clusterInfo, [found], null, null, null, null, diagnostics.BrokerMetricsWindow, new Dictionary<string, long?>(), now, brokers, sizes), gaps);
     }
 
     /// <summary>Evidence about brokers and every topic.</summary>
@@ -73,8 +74,8 @@ public sealed class EvidenceCollector(
         var now = clock.GetUtcNow();
         var clusterInfo = await kafka.DescribeClusterAsync(cancellationToken);
         var topics = await kafka.ListTopicsAsync(cancellationToken);
-        List<string> gaps = ["Broker-level metrics (ISR shrink and expand rates, throughput) are not collected yet."];
-        return (new(clusterInfo, topics, null, null, null, null, TimeSpan.Zero, new Dictionary<string, long?>(), now), gaps);
+        var (brokers, sizes, gaps) = await BrokerEvidence.ReadAsync(brokerMetrics, clusterInfo.Brokers.Select(b => b.Id), diagnostics.BrokerMetricsWindow, cancellationToken);
+        return (new(clusterInfo, topics, null, null, null, null, diagnostics.BrokerMetricsWindow, new Dictionary<string, long?>(), now, brokers, sizes), gaps);
     }
 
     private async Task<long?> RetentionAsync(string topic, List<string> gaps, CancellationToken cancellationToken)

@@ -44,3 +44,13 @@ public interface IConsumerMetricsSource
     /// <summary>Measurements for the group over the trailing window.</summary>
     Task<ConsumerMetrics?> GetAsync(string groupId, TimeSpan window, CancellationToken cancellationToken);
 }
+
+/// <summary>Broker-side metrics (throughput, ISR changes, log size). Implementations return nothing for brokers that report nothing.</summary>
+public interface IBrokerMetricsSource
+{
+    /// <summary>One entry per broker that reports metrics, measured over the trailing window. Silent brokers are absent.</summary>
+    Task<IReadOnlyList<BrokerMetrics>> GetBrokersAsync(TimeSpan window, CancellationToken cancellationToken);
+
+    /// <summary>Log size of every partition of the non-internal topics that some broker reports.</summary>
+    Task<IReadOnlyList<PartitionSize>> GetPartitionSizesAsync(CancellationToken cancellationToken);
+}

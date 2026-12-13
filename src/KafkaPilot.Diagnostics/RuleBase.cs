@@ -21,6 +21,8 @@ internal abstract class RuleBase : IDiagnosticRule
 
     protected static Evidence App(DiagnosticContext c, string name, string value) => new("application-metrics", name, value, c.CollectedAt);
 
+    protected static Evidence Broker(DiagnosticContext c, string name, string value) => new("broker-metrics", name, value, c.CollectedAt);
+
     protected static string N(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 
     protected static string Rate(double value) => $"{N(value)}/s";

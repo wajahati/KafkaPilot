@@ -12,6 +12,8 @@
     <!-- The secured broker used by the integration tests, shared as source rather than as a project. -->
     <Compile Include="../KafkaPilot.Tests.Integration/Secure/TestPki.cs" Link="Secure/TestPki.cs" />
     <Compile Include="../KafkaPilot.Tests.Integration/Secure/SecureKafkaFixture.cs" Link="Secure/SecureKafkaFixture.cs" />
+    <!-- The lab's broker image with its JMX exporter, scraped by a real Prometheus. -->
+    <Compile Include="../KafkaPilot.Tests.Integration/BrokerMetricsFixture.cs" Link="BrokerMetricsFixture.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/KafkaPilot.McpServer/KafkaPilot.McpServer.csproj" />

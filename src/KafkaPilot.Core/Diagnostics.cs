@@ -45,6 +45,24 @@ public sealed record ConsumerMetrics(
     TimeSpan? DependencyLatencyP95,
     double? Rebalances);
 
+/// <summary>
+/// One broker's own measurements, from its JMX exporter. A null field was not reported, which is unknown and not zero.
+/// Rates are per second over the window; <paramref name="IsrShrinks"/> and <paramref name="IsrExpands"/> are counts in it.
+/// </summary>
+public sealed record BrokerMetrics(
+    int BrokerId,
+    double? BytesInPerSecond,
+    double? BytesOutPerSecond,
+    double? MessagesInPerSecond,
+    double? IsrShrinks,
+    double? IsrExpands,
+    double? UnderReplicatedPartitions,
+    double? UnderMinIsrPartitions,
+    double? LogBytes);
+
+/// <summary>Bytes a partition's log occupies on disk, taken from the largest replica.</summary>
+public sealed record PartitionSize(TopicPartitionId Id, long Bytes);
+
 /// <summary>Outcome of one diagnostic run.</summary>
 /// <param name="Scope">What was examined: "consumer_group" or "cluster".</param>
 /// <param name="Name">The group id, or null for the cluster.</param>

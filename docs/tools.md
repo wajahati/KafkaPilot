@@ -10,7 +10,7 @@ Every call is rate limited and written to the log (stderr) with its arguments, o
 | `describe_cluster` | | cluster id, brokers, controller id |
 | `list_brokers` | | brokers |
 | `get_broker_details` | `brokerId` | address, rack, leaders, replicas, in-sync replicas, topics held. Broker configuration is not read |
-| `get_cluster_metrics` | | counts from metadata: brokers, topics, partitions, replicas, replication factors, under-replicated, offline. Throughput and request metrics are not collected |
+| `get_cluster_metrics` | `minutes` (1-1440, default 15) | counts from metadata (brokers, topics, partitions, replicas, replication factors, under-replicated, offline) and, when Prometheus scrapes the brokers' JMX exporter, per broker: bytes and messages in/out per second, ISR shrinks and expands, under-replicated partitions, log size. Null fields were not reported (unknown, not zero); `notCollected` says what is missing |
 | **Topics and partitions** | | |
 | `list_topics` | `includeInternal` (false) | name, partition count, replication factor |
 | `describe_topic` | `topic` | leader, replicas, in-sync replicas per partition |
@@ -42,8 +42,8 @@ Every call is rate limited and written to the log (stderr) with its arguments, o
 | `delete_topic` | `topic`, `confirmTopicName`, `approvalId` | deletes a topic and its data after approval; needs the `Destructive` category |
 | **Diagnostics** | | |
 | `run_consumer_group_diagnostics` | `groupId`, `minutes` (15) | all rules for the group: findings with evidence, rationale, missing evidence, actions, verification; plus evidence gaps |
-| `run_cluster_diagnostics` | | offline and under-replicated partitions |
-| `run_topic_diagnostics` | `topic` | the same partition rules over one topic |
+| `run_cluster_diagnostics` | | offline and under-replicated partitions; with broker metrics also ISR churn and partition size skew |
+| `run_topic_diagnostics` | `topic` | the same partition rules (and size skew, with broker metrics) over one topic |
 | `run_partition_diagnostics` | `topic`, `partition` | the same over one partition |
 | `analyze_rebalance_events` | `groupId`, `minutes` | the rebalance rule only. Kafka keeps no rebalance history, so without application metrics this is an evidence gap |
 | `analyze_processing_bottlenecks` | `groupId`, `minutes` | throughput shortfall, failures and dependency bottleneck rules |
