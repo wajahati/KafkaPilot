@@ -28,6 +28,10 @@ partitions, partition sizes), with two more rules, `IsrChurn` and `PartitionSize
 `UnderReplicatedPartitions`. Cluster reads also keep working when the controller broker stops: `DescribeCluster` waits
 3 seconds for the controller, then falls back to the broker list from metadata.
 
+Lag history keeps recording while a broker is down. Group calls go through a short-lived admin client, and the collector
+falls back to the groups it saw last time when listing fails; a group created during an outage is recorded after it.
+Checked in the lab with one broker stopped for 60 seconds, and covered by an opt-in end-to-end test.
+
 ## Next
 
 | Item | Notes |
@@ -38,7 +42,6 @@ partitions, partition sizes), with two more rules, `IsrChurn` and `PartitionSize
 | Traces | OpenTelemetry traces from the demo consumer, to name the slow dependency |
 | Rebalance and DLQ evidence | exception type distribution, dead-letter growth, rebalance history |
 | Remove client workarounds | when Confluent.Kafka ships fixes for the three defects in [ADR 3](adr/0003-avoid-coordinator-admin-calls.md) |
-| Lag collection during a broker outage | the older `ListGroups` call asks every broker, so while one is down the collector logs "Lag collection failed; retrying" and stored history has a gap, at the moment lag matters most |
 | Regression test for the controller fallback | the opt-in end-to-end test (`ControllerDownTests`) also passes with the fallback disabled, so it is a smoke test; it needs a way to make the controller wait fail on demand |
 | Multiple clusters | per-cluster configuration and permissions |
 | More Kafka authentication | Kerberos, OAUTHBEARER/OIDC, AWS MSK IAM: untested today |
