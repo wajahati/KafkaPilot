@@ -11,8 +11,9 @@ public class RuleTests
 
     private static DiagnosticContext Ctx(
         ConsumerGroup? group = null, GroupLag? lag = null, LagTrend? trend = null, ConsumerMetrics? metrics = null,
-        IReadOnlyList<TopicDescription>? topics = null, ClusterDescription? cluster = null, Dictionary<string, long?>? retention = null) =>
-        new(cluster, topics ?? [], group, lag, trend, metrics, TimeSpan.FromMinutes(5), retention ?? [], Now);
+        IReadOnlyList<TopicDescription>? topics = null, ClusterDescription? cluster = null, Dictionary<string, long?>? retention = null,
+        IReadOnlyList<DeadLetterEvidence>? deadLetters = null) =>
+        new(cluster, topics ?? [], group, lag, trend, metrics, TimeSpan.FromMinutes(5), retention ?? [], Now, DeadLetters: deadLetters);
 
     private static ConsumerGroup Group(GroupState state, int members) => new("g", state, null,
         [.. Enumerable.Range(0, members).Select(i => new GroupMember($"m{i}", "c", "h", null, []))]);
@@ -222,6 +223,49 @@ public class RuleTests
     [InlineData(0.0)]
     public void Errors_are_silent_when_nothing_failed(double failures) =>
         Assert.Null(One(new ConsumerProcessingErrors(Options), Ctx(metrics: Metrics(20, failures))));
+
+    // DeadLettersAccumulating
+
+    private static DeadLetterEvidence Dead(string source, long inWindow, long retained = 100) => new(source + "-dlq", source, inWindow, retained);
+
+    [Theory]
+    [InlineData(12, Severity.Warning)]
+    [InlineData(10, Severity.Warning)]
+    [InlineData(3, Severity.Info)]
+    public void Dead_letters_added_in_the_window_scale_with_their_count(long added, Severity expected)
+    {
+        var finding = One(new DeadLettersAccumulating(Options), Ctx(deadLetters: [Dead("orders", added)]))!;
+
+        Assert.Equal((expected, FindingKind.ConfirmedObservation), (finding.Severity, finding.Kind));
+        Assert.Contains(finding.Evidence, e => e.Source == "kafka-admin" && e.Value == added.ToString());
+        Assert.Contains("orders-dlq", finding.Description);
+    }
+
+    [Fact]
+    public void Dead_letters_are_silent_when_nothing_arrived_in_the_window() =>
+        Assert.Null(One(new DeadLettersAccumulating(Options), Ctx(deadLetters: [Dead("orders", 0, retained: 500)])));
+
+    [Fact]
+    public void Dead_letters_are_not_assumed_when_they_were_not_collected() =>
+        Assert.Empty(new DeadLettersAccumulating(Options).Evaluate(Ctx()));
+
+    [Fact]
+    public void Each_dead_letter_topic_that_grew_gets_its_own_finding_in_a_stable_order()
+    {
+        var findings = new DeadLettersAccumulating(Options).Evaluate(Ctx(deadLetters: [Dead("payments", 4), Dead("orders", 7), Dead("notifications", 0)])).ToList();
+
+        Assert.Equal(["orders-dlq", "payments-dlq"], findings.Select(f => f.Description.Split('\'')[1]));
+    }
+
+    [Fact]
+    public void Dead_letters_say_that_error_types_and_current_failures_are_not_known()
+    {
+        var finding = One(new DeadLettersAccumulating(Options), Ctx(deadLetters: [Dead("orders", 5)]))!;
+
+        Assert.Contains(finding.MissingEvidence, m => m.Contains("Error types"));
+        Assert.Contains(finding.MissingEvidence, m => m.Contains("still failing"));
+        Assert.Contains("record timestamp", finding.ConfidenceRationale);
+    }
 
     // PossibleDownstreamDependencyBottleneck
 

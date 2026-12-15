@@ -46,7 +46,7 @@ Every call is rate limited and written to the log (stderr) with its arguments, o
 | `run_topic_diagnostics` | `topic` | the same partition rules (and size skew, with broker metrics) over one topic |
 | `run_partition_diagnostics` | `topic`, `partition` | the same over one partition |
 | `analyze_rebalance_events` | `groupId`, `minutes` | the rebalance rule only. Kafka keeps no rebalance history, so without application metrics this is an evidence gap |
-| `analyze_processing_bottlenecks` | `groupId`, `minutes` | throughput shortfall, failures and dependency bottleneck rules |
+| `analyze_processing_bottlenecks` | `groupId`, `minutes` | throughput shortfall, failures, dead-letter growth and dependency bottleneck rules |
 | `check_replay_readiness` | `groupId`, `minutes` | the retention rule: records already lost, or soon to be |
 | `generate_incident_report` | `groupId`, `minutes` (15) | summary, key facts, findings, gaps, actions, verification and a Markdown version. **Saved to the database when one is configured**, so it is the one tool that is not read-only (it never changes Kafka) |
 

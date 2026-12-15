@@ -65,10 +65,10 @@ public sealed class DiagnosticsTools(EvidenceCollector collector, DiagnosticEngi
         RunSubsetAsync(groupId, minutes, ["FrequentConsumerRebalances"], cancellationToken);
 
     [McpServerTool(Name = "analyze_processing_bottlenecks", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Why a group falls behind: consumption against ingress, failures and a possible downstream dependency bottleneck, from lag history and application metrics.")]
+    [Description("Why a group falls behind: consumption against ingress, failures, records piling up in its dead-letter topic, and a possible downstream dependency bottleneck, from lag history, application metrics and Kafka offsets.")]
     public Task<DiagnosticReport> AnalyzeProcessingBottlenecks(
         [Description("Consumer group id.")] string groupId, [Description("Window, 1 to 1440 minutes.")] int minutes = 15, CancellationToken cancellationToken = default) =>
-        RunSubsetAsync(groupId, minutes, ["ConsumerThroughputBelowIngress", "PossibleDownstreamDependencyBottleneck", "ConsumerProcessingErrors"], cancellationToken);
+        RunSubsetAsync(groupId, minutes, ["ConsumerThroughputBelowIngress", "PossibleDownstreamDependencyBottleneck", "ConsumerProcessingErrors", "DeadLettersAccumulating"], cancellationToken);
 
     [McpServerTool(Name = "check_replay_readiness", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
     [Description("Can the group still replay from its committed offsets, or has retention deleted (or will soon delete) records it has not read? No findings with gaps is not a guarantee.")]

@@ -29,7 +29,8 @@ public sealed class EvidenceCollector(
         var clusterInfo = await kafka.DescribeClusterAsync(cancellationToken);
 
         var topicNames = lag.Partitions.Select(p => p.Offsets.Id.Topic).ToHashSet(StringComparer.Ordinal);
-        var topics = (await kafka.ListTopicsAsync(cancellationToken)).Where(t => topicNames.Contains(t.Name)).ToList();
+        var allTopics = await kafka.ListTopicsAsync(cancellationToken);
+        var topics = allTopics.Where(t => topicNames.Contains(t.Name)).ToList();
 
         var retention = new Dictionary<string, long?>();
         foreach (var topic in topicNames)
@@ -45,7 +46,9 @@ public sealed class EvidenceCollector(
         var groupTrend = await TrendAsync(groupId, window, now, gaps, cancellationToken);
         var appMetrics = await MetricsAsync(groupId, window, gaps, cancellationToken);
 
-        return (new(clusterInfo, topics, group, lag, groupTrend, appMetrics, window, retention, now), gaps);
+        var deadLetters = await DeadLettersAsync(topicNames, allTopics, window, now, gaps, cancellationToken);
+
+        return (new(clusterInfo, topics, group, lag, groupTrend, appMetrics, window, retention, now, DeadLetters: deadLetters), gaps);
     }
 
     /// <summary>Evidence about one topic, or one partition of it.</summary>
@@ -76,6 +79,63 @@ public sealed class EvidenceCollector(
         var topics = await kafka.ListTopicsAsync(cancellationToken);
         var (brokers, sizes, gaps) = await BrokerEvidence.ReadAsync(brokerMetrics, clusterInfo.Brokers.Select(b => b.Id), diagnostics.BrokerMetricsWindow, cancellationToken);
         return (new(clusterInfo, topics, null, null, null, null, diagnostics.BrokerMetricsWindow, new Dictionary<string, long?>(), now, brokers, sizes), gaps);
+    }
+
+    // The dead-letter topic is found by name (source topic plus a suffix); Kafka records no link between the two.
+    // Growth is the end offset minus the offset at the start of the window, so no record content is read.
+    private async Task<IReadOnlyList<DeadLetterEvidence>?> DeadLettersAsync(
+        IEnumerable<string> sources, IReadOnlyList<TopicDescription> all, TimeSpan window, DateTimeOffset now, List<string> gaps, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(diagnostics.DeadLetterSuffix))
+        {
+            gaps.Add("Dead-letter growth is turned off (no dead-letter suffix is configured), so it is not assessed.");
+            return null;
+        }
+
+        var existing = all.Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+        var candidates = sources.Order(StringComparer.Ordinal).Select(s => (Source: s, Dead: s + diagnostics.DeadLetterSuffix)).ToList();
+        var found = new List<DeadLetterEvidence>();
+        foreach (var (source, dead) in candidates.Where(c => existing.Contains(c.Dead)))
+        {
+            try
+            {
+                var offsets = await kafka.GetTopicOffsetsAsync(dead, EndOffsetBasis.HighWatermark, cancellationToken);
+                var atStart = await kafka.GetOffsetsForTimestampAsync(dead, now - window, cancellationToken);
+                long added = 0, retained = 0;
+                var complete = offsets.Count > 0;
+                foreach (var p in offsets)
+                {
+                    if (p.LogStart is not { } start || p.End is not { } end || !atStart.TryGetValue(p.Id.Partition, out var from))
+                    {
+                        complete = false;
+                        break;
+                    }
+
+                    retained += end - start;
+                    added += Math.Max(0, end - Math.Max(from, start));
+                }
+
+                if (complete)
+                {
+                    found.Add(new(dead, source, added, retained));
+                }
+                else
+                {
+                    gaps.Add($"Dead-letter topic '{dead}' could not be read completely (some partitions had no offsets), so its growth is not assessed.");
+                }
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                gaps.Add($"Dead-letter topic '{dead}' could not be read ({e.GetType().Name}), so its growth is not assessed.");
+            }
+        }
+
+        if (!candidates.Any(c => existing.Contains(c.Dead)))
+        {
+            gaps.Add($"No dead-letter topic exists for the topics this group reads (looked for {string.Join(", ", candidates.Take(5).Select(c => $"'{c.Dead}'"))}), so dead-letter growth is not assessed.");
+        }
+
+        return found;
     }
 
     private async Task<long?> RetentionAsync(string topic, List<string> gaps, CancellationToken cancellationToken)

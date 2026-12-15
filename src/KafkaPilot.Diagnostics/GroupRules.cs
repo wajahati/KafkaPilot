@@ -228,7 +228,7 @@ internal sealed class ConsumerProcessingErrors(DiagnosticOptions options) : Rule
 
         var m = c.Metrics;
         var evidence = new List<Evidence> { App(c, "failed attempts", Rate(failures)) };
-        List<string> missing = ["Exception types and DLQ growth: not collected yet."];
+        List<string> missing = ["Exception types: analyze_message_failures reads them from a dead-letter topic's record headers."];
         var severity = Severity.Warning;
         var share = "";
         if (m.ProcessedPerSecond is { } processed)
@@ -288,5 +288,28 @@ internal sealed class PossibleDownstreamDependencyBottleneck(DiagnosticOptions o
             ["Check the health, saturation and timeouts of the database or service the consumer calls, and its connection pool.",
              "If the dependency is healthy, look at how the consumer calls it (serial calls, no batching)."],
             ["Dependency latency falls and consumption recovers to at least the incoming rate."]);
+    }
+}
+
+internal sealed class DeadLettersAccumulating(DiagnosticOptions options) : RuleBase
+{
+    public override string Id => "DeadLettersAccumulating";
+
+    public override IEnumerable<DiagnosticFinding> Evaluate(DiagnosticContext c)
+    {
+        foreach (var dead in (c.DeadLetters ?? []).Where(d => d.RecordsInWindow > 0).OrderBy(d => d.Topic, StringComparer.Ordinal))
+        {
+            var window = $"{N(c.MetricsWindow.TotalMinutes)} min";
+            yield return Finding(c, dead.RecordsInWindow >= options.DeadLetterRecordsWarning ? Severity.Warning : Severity.Info, FindingKind.ConfirmedObservation,
+                $"{N(dead.RecordsInWindow)} record(s) were added to the dead-letter topic '{dead.Topic}' in the last {window}.",
+                [Kafka(c, $"records added to {dead.Topic}", N(dead.RecordsInWindow)), Kafka(c, $"records retained in {dead.Topic}", N(dead.RetainedRecords)), Kafka(c, "window", window)],
+                $"Counted from the topic's offsets by record timestamp (the first offset at or after the start of the window up to the end), so a producer that sets old timestamps shifts the count. " +
+                $"That '{dead.Topic}' belongs to '{dead.SourceTopic}' is assumed from its name, not recorded by Kafka.",
+                ["Error types: analyze_message_failures reads them from the record headers (the topic must be on the message allow-list).",
+                 "Whether the consumer is still failing now: needs application metrics (see ConsumerProcessingErrors)."],
+                [$"Run analyze_message_failures on '{dead.Topic}' for the error types, and fix the dominant cause.",
+                 "Decide whether the dead-lettered records must be replayed once the cause is fixed."],
+                [$"No new records arrive in '{dead.Topic}' over a comparable window."]);
+        }
     }
 }

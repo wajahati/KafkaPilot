@@ -73,7 +73,7 @@ From persisted snapshots of `(time, end, committed)` per partition:
 
 ## Rules
 
-Twelve deterministic rules run over evidence gathered once by `EvidenceCollector`, so rules are pure. Missing optional
+Thirteen deterministic rules run over evidence gathered once by `EvidenceCollector`, so rules are pure. Missing optional
 sources (history, metrics, topic configuration) become named evidence gaps in the report, never errors and never
 silent. The rule interface and context live in `KafkaPilot.Diagnostics`, with the rules, because nothing else
 implements them. Full description, thresholds and limits: [rules.md](rules.md).

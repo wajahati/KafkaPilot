@@ -42,6 +42,15 @@ public sealed class DiagnosticOptions
     /// <summary>A partition must hold at least this many bytes to count as skewed.</summary>
     public long MinPartitionSizeBytes { get; set; } = 1024 * 1024;
 
+    /// <summary>
+    /// Appended to a topic a group reads to name its dead-letter topic (orders becomes orders-dlq). Empty turns dead-letter evidence off.
+    /// A convention, not something Kafka records, so a group whose dead-letter topic is named differently is not covered.
+    /// </summary>
+    public string DeadLetterSuffix { get; set; } = "-dlq";
+
+    /// <summary>Records added to one dead-letter topic within the window that raise a warning; fewer are informational.</summary>
+    public long DeadLetterRecordsWarning { get; set; } = 10;
+
     /// <summary>History whose newest snapshot is older than this is treated as stale.</summary>
     public TimeSpan HistoryMaxAge { get; set; } = TimeSpan.FromSeconds(60);
 }

@@ -1,6 +1,6 @@
 # KafkaPilot
 
-An MCP server that lets an AI agent investigate Apache Kafka problems with evidence. Twelve deterministic
+An MCP server that lets an AI agent investigate Apache Kafka problems with evidence. Thirteen deterministic
 diagnostic rules, written in C#, turn Kafka metadata, stored lag history and application metrics into findings
 with evidence, missing evidence, recommended actions and verification steps, and into an incident report. The model
 asks questions and explains; it does not calculate or invent metrics.

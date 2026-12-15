@@ -14,6 +14,7 @@ namespace KafkaPilot.Diagnostics;
 /// <param name="CollectedAt">When the evidence was gathered.</param>
 /// <param name="Brokers">Broker-reported metrics over <paramref name="MetricsWindow"/>, or null when none were read.</param>
 /// <param name="PartitionSizes">Log size per partition from the brokers, or null when none were read.</param>
+/// <param name="DeadLetters">Dead-letter topics found for the topics the group reads, or null when that was not assessed. Empty means none exist.</param>
 public sealed record DiagnosticContext(
     ClusterDescription? Cluster,
     IReadOnlyList<TopicDescription> Topics,
@@ -25,7 +26,15 @@ public sealed record DiagnosticContext(
     IReadOnlyDictionary<string, long?> TopicRetentionMs,
     DateTimeOffset CollectedAt,
     IReadOnlyList<BrokerMetrics>? Brokers = null,
-    IReadOnlyList<PartitionSize>? PartitionSizes = null);
+    IReadOnlyList<PartitionSize>? PartitionSizes = null,
+    IReadOnlyList<DeadLetterEvidence>? DeadLetters = null);
+
+/// <summary>Growth of one dead-letter topic, read from its offsets only (no record content).</summary>
+/// <param name="Topic">The dead-letter topic.</param>
+/// <param name="SourceTopic">The topic the group reads, from which the dead-letter topic's name was derived.</param>
+/// <param name="RecordsInWindow">Records appended since the start of the window, by record timestamp, never counting offsets retention already deleted.</param>
+/// <param name="RetainedRecords">Records the topic still holds.</param>
+public sealed record DeadLetterEvidence(string Topic, string SourceTopic, long RecordsInWindow, long RetainedRecords);
 
 /// <summary>A deterministic rule: same context, same findings.</summary>
 public interface IDiagnosticRule
@@ -40,7 +49,7 @@ public interface IDiagnosticRule
 /// <summary>Runs rules over collected evidence.</summary>
 public sealed class DiagnosticEngine(IEnumerable<IDiagnosticRule> rules)
 {
-    /// <summary>The twelve built-in rules.</summary>
+    /// <summary>The thirteen built-in rules.</summary>
     public static DiagnosticEngine Default(DiagnosticOptions options) => new(
     [
         new ConsumerGroupInactive(),
@@ -55,6 +64,7 @@ public sealed class DiagnosticEngine(IEnumerable<IDiagnosticRule> rules)
         new ConsumerProcessingErrors(options),
         new PossibleDownstreamDependencyBottleneck(options),
         new ReplayRetentionRisk(options),
+        new DeadLettersAccumulating(options),
     ]);
 
     /// <summary>Evaluates the rules (all, or only those named); findings are ordered most severe first.</summary>
