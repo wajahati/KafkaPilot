@@ -114,10 +114,11 @@ public sealed class BrokerMetricsFixture : IAsyncLifetime
         await writer.ProduceAsync(SkewedTopic, 2, null, new byte[1024], CancellationToken.None);
 
         // rate() needs the counters to move between two scrapes, and the bulk above may have landed before the first one,
-        // so each poll also appends a small record.
+        // so each poll also appends a small record. The tests assert on each rate, so each must have been seen moving: the counters are
+        // scraped separately and can be a scrape apart (a CI run once had the message rate but not yet the byte rate).
         try
         {
-            await WaitUntilAsync(async () => await Trickle(writer) && (await Source.GetBrokersAsync(TimeSpan.FromMinutes(2), CancellationToken.None)) is [{ MessagesInPerSecond: > 0 }]
+            await WaitUntilAsync(async () => await Trickle(writer) && (await Source.GetBrokersAsync(TimeSpan.FromMinutes(2), CancellationToken.None)) is [{ MessagesInPerSecond: > 0, BytesInPerSecond: > 0, BytesOutPerSecond: not null }]
                 && (await Source.GetPartitionSizesAsync(CancellationToken.None)).Count(s => s.Id.Topic == SkewedTopic) == 3);
         }
         catch (TimeoutException e)

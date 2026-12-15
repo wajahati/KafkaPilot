@@ -187,8 +187,8 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
     // An unknown group comes back as null.
     private async Task<GroupInfo?> ListGroupAsync(string groupId, CancellationToken cancellationToken)
     {
-        var info = await WithNewAdminAsync(admin => admin.ListGroup(groupId, _timeout), cancellationToken);
-        return info?.Group == groupId && info.ProtocolType is "consumer" or "" or null ? info : null;
+        var info = await WithNewAdminAsync(admin => FindGroup(() => admin.ListGroup(groupId, _timeout), groupId, attempts: 4, TimeSpan.FromMilliseconds(400)), cancellationToken);
+        return info is not null && info.ProtocolType is "consumer" or "" or null ? info : null;
     }
 
     // Measured in the lab: a long-lived client that had seen a broker stop failed both calls above for the whole outage
@@ -200,7 +200,7 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
         return errors.RunAsync(() => Task.Run(() =>
         {
             using var admin = new AdminClientBuilder(AdminConfig()).SetLogHandler(Log(_logger)).SetErrorHandler((_, e) => errors.Record(e)).Build();
-            return RetryConnect(() =>
+            return RetryTransient(() =>
             {
                 admin.GetMetadata(_timeout);
                 return call(admin);
@@ -208,11 +208,13 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
         }, cancellationToken).WaitAsync(cancellationToken));
     }
 
-    // A new client's first requests can fail at once when localhost resolves to an address nothing listens on ([::1] on a Mac),
-    // before the client has tried the next one, and a request to one broker dials it only then. The client reconnects within
-    // a moment, so a failure that came back within a second is repeated, twice at most. A refused login or an unreachable
-    // cluster takes about the request timeout to fail, is not repeated, and so stays bounded. Only reads go through here.
-    internal static T RetryConnect<T>(Func<T> request)
+    // Reads that fail for a moment and then work. Only reads go through here, and only failures that came back within a second.
+    // A refused login or an unreachable cluster takes about the request timeout to fail, so it is not repeated and stays bounded.
+    //  - A new client's first requests can fail at once when localhost resolves to an address nothing listens on ([::1] on a Mac),
+    //    before the client has tried the next one. The client reconnects within a moment: twice more at most.
+    //  - A group coordinator that moved, or is loading the group (seen in the lab when the coordinator broker restarts, for a
+    //    few seconds), answers with its own error: up to five more times, a quarter of a second apart.
+    internal static T RetryTransient<T>(Func<T> request)
     {
         for (var attempt = 1; ; attempt++)
         {
@@ -221,10 +223,36 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
             {
                 return request();
             }
-            catch (KafkaException e) when (attempt < 3 && started.Elapsed < TimeSpan.FromSeconds(1) && e.Error.Code is ErrorCode.Local_Transport or ErrorCode.Local_AllBrokersDown)
+            catch (KafkaException e) when (started.Elapsed < TimeSpan.FromSeconds(1) && IsTransient(e.Error.Code, attempt))
             {
-                Thread.Sleep(200);
+                Thread.Sleep(e.Error.Code is ErrorCode.Local_Transport or ErrorCode.Local_AllBrokersDown ? 200 : 250);
             }
+        }
+    }
+
+    private static bool IsTransient(ErrorCode code, int attempt) => code switch
+    {
+        ErrorCode.Local_Transport or ErrorCode.Local_AllBrokersDown => attempt < 3,
+        ErrorCode.GroupLoadInProgress or ErrorCode.GroupCoordinatorNotAvailable or ErrorCode.NotCoordinatorForGroup => attempt < 6,
+        _ => false,
+    };
+
+    // ListGroup(id) asks every broker for its groups, and only the group's coordinator lists it. librdkafka keeps one error field
+    // for all the answers, and a broker that answers with other groups resets it to success. So when the coordinator answers
+    // with an error ("loading", "not coordinator") and another broker answers after it, the error is lost and the call returns
+    // success with no group at all. Read in rd_kafka_ListGroups_resp_cb (src/rdkafka.c); not reproduced here, because it depends
+    // on the order of the answers. One empty answer therefore does not mean the group is unknown: read again before saying so.
+    internal static GroupInfo? FindGroup(Func<GroupInfo?> list, string groupId, int attempts, TimeSpan delay)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var info = list();
+            if (info?.Group == groupId || attempt >= attempts)
+            {
+                return info?.Group == groupId ? info : null;
+            }
+
+            Thread.Sleep(delay);
         }
     }
 
@@ -243,7 +271,7 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
                 EnableAutoOffsetStore = false,
             };
             using var consumer = new ConsumerBuilder<Ignore, Ignore>(config).SetLogHandler(Log(_logger)).SetErrorHandler((_, e) => errors.Record(e)).Build();
-            return RetryConnect(() => consumer.Committed(partitions, _timeout));
+            return RetryTransient(() => consumer.Committed(partitions, _timeout));
         }, cancellationToken).WaitAsync(cancellationToken));
     }
 
