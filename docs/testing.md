@@ -5,6 +5,9 @@ dotnet test                                  # everything except the end-to-end 
 KAFKAPILOT_E2E=1 dotnet test --project tests/KafkaPilot.Tests.EndToEnd
 ```
 
+The end-to-end tests share one lab, which they start themselves with `./scripts/lab-up.sh`, and run one at a time
+because some of them stop or pause a broker.
+
 Docker must be running for the integration and MCP tests: they start real Kafka, PostgreSQL and Prometheus
 containers with Testcontainers (about 1.5 GB of memory on top of anything already running).
 

@@ -9,8 +9,9 @@ namespace KafkaPilot.Tests.EndToEnd;
 /// <summary>
 /// The whole product against the real Docker laboratory: traffic, a slow consumer, detection from real
 /// evidence, an incident report, recovery, and proof that the backlog drains.
-/// Opt in with KAFKAPILOT_E2E=1. It starts the lab (about 4 GB of memory) and takes several minutes.
+/// Opt in with KAFKAPILOT_E2E=1. It needs the lab (about 4 GB of memory), which LabFixture starts, and takes several minutes.
 /// </summary>
+[Collection(LabCollection.Name)]
 public class SlowConsumerIncidentTests
 {
     private const string Group = "order-processing";
@@ -23,9 +24,6 @@ public class SlowConsumerIncidentTests
     public async Task Slow_consumer_is_detected_explained_and_recovery_is_confirmed()
     {
         Assert.SkipUnless(Environment.GetEnvironmentVariable("KAFKAPILOT_E2E") == "1", "Set KAFKAPILOT_E2E=1 to run against the Docker lab.");
-        var root = RepositoryRoot();
-        await RunAsync(Path.Combine(root, "scripts", "lab-up.sh"), root, TimeSpan.FromMinutes(10));
-
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
         await using var mcp = await StartServerAsync();
         try
@@ -122,31 +120,5 @@ public class SlowConsumerIncidentTests
             Assert.True(deadline.Elapsed < timeout, $"Timed out after {timeout.TotalMinutes:0} min waiting for {what}.");
             await Task.Delay(TimeSpan.FromSeconds(10), Ct);
         }
-    }
-
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "docker-compose.yml")))
-        {
-            directory = directory.Parent;
-        }
-
-        return directory?.FullName ?? throw new InvalidOperationException("docker-compose.yml not found above the test binaries.");
-    }
-
-    private static async Task RunAsync(string script, string workingDirectory, TimeSpan timeout)
-    {
-        var start = new ProcessStartInfo(script) { WorkingDirectory = workingDirectory, RedirectStandardOutput = true, RedirectStandardError = true };
-        using var process = Process.Start(start)!;
-        var output = new List<string>();
-        process.OutputDataReceived += (_, e) => { if (e.Data is not null) { output.Add(e.Data); } };
-        process.ErrorDataReceived += (_, e) => { if (e.Data is not null) { output.Add(e.Data); } };
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        cts.CancelAfter(timeout);
-        await process.WaitForExitAsync(cts.Token);
-        Assert.True(process.ExitCode == 0, $"{Path.GetFileName(script)} exited with {process.ExitCode}:\n{string.Join('\n', output.TakeLast(30))}");
     }
 }

@@ -8,13 +8,14 @@ namespace KafkaPilot.Tests.EndToEnd;
 
 /// <summary>
 /// A diagnostics tool is asked about the cluster exactly when a broker is down. Opt in with KAFKAPILOT_E2E=1; it needs the lab
-/// (./scripts/lab-up.sh) and pauses one broker briefly.
+/// (LabFixture starts it) and pauses one broker briefly.
 /// On KRaft the "controller" the client asks for DescribeCluster is a routing broker picked by the cluster, not the quorum leader,
 /// so the test reads it from describe_cluster. The broker is paused and not stopped: a stopped one refuses the connection at
 /// once (or, in the lab's Docker DNS, disappears), and only sometimes leaves the client waiting. A paused one keeps the
 /// connection open and answers nothing, which is the wait the fallback in KafkaReader.DescribeClusterAsync exists for. Without
 /// the fallback this test takes the full request timeout (10 s) and fails.
 /// </summary>
+[Collection(LabCollection.Name)]
 public class ControllerDownTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -28,7 +29,7 @@ public class ControllerDownTests
         var container = $"kafkapilot-kafka-{controller}-1";
         try
         {
-            await Docker("pause", container);
+            await Lab.Docker("pause", container);
             var started = Stopwatch.StartNew();
 
             var cluster = await DescribeClusterAsync(mcp);
@@ -40,7 +41,8 @@ public class ControllerDownTests
         }
         finally
         {
-            await Docker("unpause", container);
+            await Lab.Docker("unpause", container);
+            await Lab.WaitUntilBrokersAreHealthyAsync();
         }
     }
 
@@ -52,7 +54,7 @@ public class ControllerDownTests
         var container = $"kafkapilot-kafka-{(await DescribeClusterAsync(mcp)).GetProperty("controllerId").GetInt32()}-1";
         try
         {
-            await Docker("stop", container);
+            await Lab.Docker("stop", container);
             var started = Stopwatch.StartNew();
 
             var result = await mcp.CallToolAsync("run_cluster_diagnostics", new Dictionary<string, object?>(), cancellationToken: Ct);
@@ -63,7 +65,8 @@ public class ControllerDownTests
         }
         finally
         {
-            await Docker("start", container);
+            await Lab.Docker("start", container);
+            await Lab.WaitUntilBrokersAreHealthyAsync();
         }
     }
 
@@ -89,21 +92,5 @@ public class ControllerDownTests
 
             await Task.Delay(TimeSpan.FromSeconds(1), Ct);
         }
-    }
-
-    internal static async Task<string> Docker(params string[] arguments)
-    {
-        var start = new ProcessStartInfo("docker") { RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var a in arguments)
-        {
-            start.ArgumentList.Add(a);
-        }
-
-        using var process = Process.Start(start)!;
-        var error = process.StandardError.ReadToEndAsync(Ct);
-        var output = await process.StandardOutput.ReadToEndAsync(Ct);
-        await process.WaitForExitAsync(Ct);
-        Assert.True(process.ExitCode == 0, $"docker {string.Join(' ', arguments)} exited with {process.ExitCode}: {await error}");
-        return output;
     }
 }

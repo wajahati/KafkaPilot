@@ -136,9 +136,8 @@ public class KafkaWriterTests(KafkaFixture kafka) : IClassFixture<KafkaFixture>
 
         await writer.CreateTopicAsync(topic, 3, 1, new Dictionary<string, string> { ["retention.ms"] = "3600000" }, Ct);
 
-        var description = (await kafka.Reader.ListTopicsAsync(Ct)).Single(t => t.Name == topic);
-        Assert.Equal(3, description.Partitions.Count);
-        Assert.Equal("3600000", (await kafka.Reader.GetTopicConfigAsync(topic, Ct))["retention.ms"]);
+        Assert.Equal(3, await Eventually.Read(async () => (await kafka.Reader.ListTopicsAsync(Ct)).SingleOrDefault(t => t.Name == topic)?.Partitions.Count ?? 0, n => n == 3, Ct));
+        Assert.Equal("3600000", await Eventually.Read(async () => (await kafka.Reader.GetTopicConfigAsync(topic, Ct))["retention.ms"], v => v == "3600000", Ct));
         var duplicate = await Assert.ThrowsAsync<InvalidOperationException>(() => writer.CreateTopicAsync(topic, 3, 1, new Dictionary<string, string>(), Ct));
         Assert.Contains("already exists", duplicate.Message);
     }
@@ -168,8 +167,8 @@ public class KafkaWriterTests(KafkaFixture kafka) : IClassFixture<KafkaFixture>
         await writer.IncreasePartitionsAsync(topic, 4, Ct);
         await writer.AlterTopicConfigAsync(topic, new Dictionary<string, string> { ["retention.ms"] = "120000", ["max.message.bytes"] = "2000000" }, Ct);
 
-        Assert.Equal(4, (await kafka.Reader.ListTopicsAsync(Ct)).Single(t => t.Name == topic).Partitions.Count);
-        var config = await kafka.Reader.GetTopicConfigAsync(topic, Ct);
+        Assert.Equal(4, await Eventually.Read(async () => (await kafka.Reader.ListTopicsAsync(Ct)).Single(t => t.Name == topic).Partitions.Count, n => n == 4, Ct));
+        var config = await Eventually.Read(() => kafka.Reader.GetTopicConfigAsync(topic, Ct), c => c["retention.ms"] == "120000" && c["max.message.bytes"] == "2000000", Ct);
         Assert.Equal(("120000", "2000000"), (config["retention.ms"], config["max.message.bytes"]));
     }
 

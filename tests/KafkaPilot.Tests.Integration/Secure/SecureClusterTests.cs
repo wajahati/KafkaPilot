@@ -99,26 +99,11 @@ public class SecureClusterTests(SecureKafkaFixture kafka) : IClassFixture<Secure
         await writer.AlterTopicConfigAsync(topic, new Dictionary<string, string> { ["retention.ms"] = "120000" }, Ct);
 
         Assert.Equal((0, 0L), (partition, offset));
-        // The broker applies a committed change a moment after the controller does, so a read right after a write can see the old value.
-        Assert.Equal("120000", await Eventually(async () => (await reader.GetTopicConfigAsync(topic, Ct))["retention.ms"], v => v == "120000"));
-        Assert.Equal(2, await Eventually(async () => (await reader.ListTopicsAsync(Ct)).Single(t => t.Name == topic).Partitions.Count, n => n == 2));
+        Assert.Equal("120000", await Eventually.Read(async () => (await reader.GetTopicConfigAsync(topic, Ct))["retention.ms"], v => v == "120000", Ct));
+        Assert.Equal(2, await Eventually.Read(async () => (await reader.ListTopicsAsync(Ct)).Single(t => t.Name == topic).Partitions.Count, n => n == 2, Ct));
         Assert.Equal(1L, (await reader.GetGroupOffsetsAsync("kp-secure-group", EndOffsetBasis.HighWatermark, Ct)).Single(o => o.Id.Partition == 0).Committed);
 
         await writer.DeleteTopicAsync(topic, Ct);
-    }
-
-    private static async Task<T> Eventually<T>(Func<Task<T>> read, Func<T, bool> done)
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            var value = await read();
-            if (done(value) || attempt >= 20)
-            {
-                return value;
-            }
-
-            await Task.Delay(500, Ct);
-        }
     }
 
     // ---------------------------------------------------------------- what is refused, and why it says so

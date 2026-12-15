@@ -7,8 +7,9 @@ namespace KafkaPilot.Tests.EndToEnd;
 
 /// <summary>
 /// Lag is asked about exactly when a broker is down. The all-brokers group listing fails as a whole then, so reading one group must
-/// not depend on it. Opt in with KAFKAPILOT_E2E=1; it needs the lab (./scripts/lab-up.sh) and stops one broker briefly.
+/// not depend on it. Opt in with KAFKAPILOT_E2E=1; it needs the lab (LabFixture starts it) and stops one broker briefly.
 /// </summary>
+[Collection(LabCollection.Name)]
 public class GroupReadsDuringOutageTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -27,7 +28,8 @@ public class GroupReadsDuringOutageTests
         const string group = "order-processing";
         const string container = "kafkapilot-kafka-3-1";
         // The client must already be connected to the broker that stops: one that never saw it is not affected. The first call
-        // can fail while the client connects (localhost resolves to IPv6 first and is refused), so it is repeated.
+        // can fail while the client connects (localhost resolves to IPv6 first and is refused), and on a lab that has only just
+        // started the demo consumer may not have joined the group yet, so it is repeated for a minute.
         var attempts = 0;
         CallToolResult warm;
         do
@@ -35,11 +37,11 @@ public class GroupReadsDuringOutageTests
             warm = await mcp.CallToolAsync("analyze_consumer_lag", new Dictionary<string, object?> { ["groupId"] = group }, cancellationToken: Ct);
             attempts++;
         }
-        while (warm.IsError == true && attempts < 10 && await Pause());
+        while (warm.IsError == true && attempts < 60 && await Pause());
         Assert.True(warm.IsError != true, string.Concat(warm.Content.OfType<TextContentBlock>().Select(c => c.Text)));
         try
         {
-            await ControllerDownTests.Docker("stop", container);
+            await Lab.Docker("stop", container);
 
             var report = (await ReadAsync("analyze_consumer_lag", new Dictionary<string, object?> { ["groupId"] = group })).StructuredContent!.Value;
             Assert.Equal(group, report.GetProperty("lag").GetProperty("groupId").GetString());
@@ -50,7 +52,8 @@ public class GroupReadsDuringOutageTests
         }
         finally
         {
-            await ControllerDownTests.Docker("start", container);
+            await Lab.Docker("start", container);
+            await Lab.WaitUntilBrokersAreHealthyAsync();
         }
 
         static async Task<bool> Pause()

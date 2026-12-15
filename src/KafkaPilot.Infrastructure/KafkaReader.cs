@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Confluent.Kafka;
 using Confluent.Kafka.Admin;
 using KafkaPilot.Core;
@@ -53,7 +54,9 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
         }
         catch (KafkaException e) when (e.Error.Code == ErrorCode.Local_TimedOut)
         {
-            var metadata = await GetMetadataAsync(cancellationToken);
+            // Not the long-lived client: it holds a connection to the broker that stopped answering and sends the request
+            // there. A new client treats a broker as usable only after its handshake, so it goes to one that answers.
+            var metadata = await WithNewAdminAsync(admin => admin.GetMetadata(_timeout), cancellationToken);
             return new(_clusterId, null, [.. metadata.Brokers.OrderBy(b => b.BrokerId).Select(b => new BrokerInfo(b.BrokerId, b.Host, b.Port, null))]);
         }
     });
@@ -197,9 +200,32 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
         return errors.RunAsync(() => Task.Run(() =>
         {
             using var admin = new AdminClientBuilder(AdminConfig()).SetLogHandler(Log(_logger)).SetErrorHandler((_, e) => errors.Record(e)).Build();
-            admin.GetMetadata(_timeout);
-            return call(admin);
+            return RetryConnect(() =>
+            {
+                admin.GetMetadata(_timeout);
+                return call(admin);
+            });
         }, cancellationToken).WaitAsync(cancellationToken));
+    }
+
+    // A new client's first requests can fail at once when localhost resolves to an address nothing listens on ([::1] on a Mac),
+    // before the client has tried the next one, and a request to one broker dials it only then. The client reconnects within
+    // a moment, so a failure that came back within a second is repeated, twice at most. A refused login or an unreachable
+    // cluster takes about the request timeout to fail, is not repeated, and so stays bounded. Only reads go through here.
+    internal static T RetryConnect<T>(Func<T> request)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var started = Stopwatch.StartNew();
+            try
+            {
+                return request();
+            }
+            catch (KafkaException e) when (attempt < 3 && started.Elapsed < TimeSpan.FromSeconds(1) && e.Error.Code is ErrorCode.Local_Transport or ErrorCode.Local_AllBrokersDown)
+            {
+                Thread.Sleep(200);
+            }
+        }
     }
 
     // The consumer uses the inspected group's id only so the broker answers for that group. It never
@@ -217,7 +243,7 @@ public sealed class KafkaReader : IKafkaReader, IDisposable
                 EnableAutoOffsetStore = false,
             };
             using var consumer = new ConsumerBuilder<Ignore, Ignore>(config).SetLogHandler(Log(_logger)).SetErrorHandler((_, e) => errors.Record(e)).Build();
-            return consumer.Committed(partitions, _timeout);
+            return RetryConnect(() => consumer.Committed(partitions, _timeout));
         }, cancellationToken).WaitAsync(cancellationToken));
     }
 
