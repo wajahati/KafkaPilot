@@ -26,6 +26,7 @@ public class SlowConsumerIncidentTests
         Assert.SkipUnless(Environment.GetEnvironmentVariable("KAFKAPILOT_E2E") == "1", "Set KAFKAPILOT_E2E=1 to run against the Docker lab.");
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
         await using var mcp = await StartServerAsync();
+        await Lab.WaitUntilGroupIsReadableAsync(mcp, Group);
         try
         {
             // 1. Healthy baseline: normal traffic, normal consumer, no backlog left over from earlier runs.

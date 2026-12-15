@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
 using Xunit;
 
 namespace KafkaPilot.Tests.EndToEnd;
@@ -55,6 +57,29 @@ public sealed class LabFixture : IAsyncLifetime
 internal static class Lab
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    /// <summary>
+    /// Repeats a lag read for up to a minute until it works. The first call can fail while the client connects (localhost resolves
+    /// to IPv6 first and is refused), and on a lab that has only just started a demo consumer may not have joined its group yet.
+    /// </summary>
+    public static async Task WaitUntilGroupIsReadableAsync(McpClient mcp, string group)
+    {
+        var attempts = 0;
+        CallToolResult result;
+        do
+        {
+            result = await mcp.CallToolAsync("analyze_consumer_lag", new Dictionary<string, object?> { ["groupId"] = group }, cancellationToken: Ct);
+            attempts++;
+        }
+        while (result.IsError == true && attempts < 60 && await PauseAsync());
+        Assert.True(result.IsError != true, $"Group '{group}' was still not readable after {attempts} attempts: {string.Concat(result.Content.OfType<TextContentBlock>().Select(c => c.Text))}");
+
+        static async Task<bool> PauseAsync()
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1), Ct);
+            return true;
+        }
+    }
 
     public static async Task<string> Docker(params string[] arguments)
     {

@@ -27,18 +27,8 @@ public class GroupReadsDuringOutageTests
         // A group of the lab's demo consumers.
         const string group = "order-processing";
         const string container = "kafkapilot-kafka-3-1";
-        // The client must already be connected to the broker that stops: one that never saw it is not affected. The first call
-        // can fail while the client connects (localhost resolves to IPv6 first and is refused), and on a lab that has only just
-        // started the demo consumer may not have joined the group yet, so it is repeated for a minute.
-        var attempts = 0;
-        CallToolResult warm;
-        do
-        {
-            warm = await mcp.CallToolAsync("analyze_consumer_lag", new Dictionary<string, object?> { ["groupId"] = group }, cancellationToken: Ct);
-            attempts++;
-        }
-        while (warm.IsError == true && attempts < 60 && await Pause());
-        Assert.True(warm.IsError != true, string.Concat(warm.Content.OfType<TextContentBlock>().Select(c => c.Text)));
+        // The client must already be connected to the broker that stops: one that never saw it is not affected.
+        await Lab.WaitUntilGroupIsReadableAsync(mcp, group);
         try
         {
             await Lab.Docker("stop", container);
@@ -54,12 +44,6 @@ public class GroupReadsDuringOutageTests
         {
             await Lab.Docker("start", container);
             await Lab.WaitUntilBrokersAreHealthyAsync();
-        }
-
-        static async Task<bool> Pause()
-        {
-            await Task.Delay(TimeSpan.FromSeconds(1), Ct);
-            return true;
         }
 
         // The group's coordinator may be the stopped broker, so allow for the move to another one.
