@@ -42,6 +42,16 @@ jobs:
       - run: dotnet test --configuration Release --no-build --project tests/KafkaPilot.Tests.EndToEnd
         env:
           KAFKAPILOT_E2E: "1"
+      # When a container was created and started, how often it restarted and whether the kernel killed it for memory:
+      # tells a recreated broker (created late, its topics gone) from a restarted one.
+      - name: Lab state
+        if: always()
+        run: |
+          free -m
+          docker ps -a --format '{{.Names}}  {{.Status}}'
+          docker inspect --format '{{.Name}} created={{.Created}} started={{.State.StartedAt}} restarts={{.RestartCount}} oomkilled={{.State.OOMKilled}} image={{.Image}}' $(docker compose ps -aq)
+          docker compose exec -T kafka-1 /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:29092 --list || true
+          docker compose exec -T kafka-1 /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka-1:29092 --list || true
       - name: Lab logs
         if: failure()
         run: docker compose logs --no-color --tail 200
