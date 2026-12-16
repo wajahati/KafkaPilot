@@ -1,5 +1,5 @@
 # One image recipe for every .NET host: --build-arg PROJECT=<project name>
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG PROJECT
 WORKDIR /src
 COPY global.json Directory.Build.props Directory.Packages.props ./
