@@ -115,7 +115,7 @@ internal sealed class ReplayRetentionRisk(DiagnosticOptions options) : RuleBase
                  History(c, "ingress", Rate(ingress)),
                  History(c, "estimated age of oldest unread record", $"{N(oldestUnread.TotalHours)} h")],
                 "Inference: backlog divided by the incoming rate approximates how old the oldest unread record is, assuming a steady rate. It is within the configured share of retention.",
-                ["The real timestamp of the oldest unread record (message inspection is not available yet)."],
+                ["The real timestamp of the oldest unread record (get_message_metadata reads one record's timestamp, for topics on the message allow-list)."],
                 ["Speed up consumption, or raise retention.ms for the topic, before the oldest unread records expire."],
                 ["The estimated age of the oldest unread record falls well below retention."]);
         }

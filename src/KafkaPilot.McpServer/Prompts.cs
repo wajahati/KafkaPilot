@@ -71,9 +71,10 @@ public sealed class KafkaPilotPrompts
         1. Call `analyze_consumer_performance` with minutes={minutes} for failure, retry and success rates.
         2. Call `run_consumer_group_diagnostics` and read the ConsumerProcessingErrors finding.
         3. Call `check_replay_readiness` to see whether records that failed can still be replayed.
-        4. Note limits: message inspection, dead-letter reading and exception-type breakdowns are not available in this
-           version. Say so, and tell the user which application metric label (error_type) and which dead-letter topic to
-           look at instead.
+        4. For exception types, call `analyze_message_failures` on the group's dead-letter topic (for example orders-dlq).
+           It works only for topics on the message allow-list. If the call is refused, the message tools are off or the
+           topic is not allowed: say so, and tell the user which application metric label (error_type) and which
+           dead-letter topic to look at instead.
         {Rules}
         """;
 

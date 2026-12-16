@@ -4,6 +4,8 @@ ARG PROJECT
 WORKDIR /src
 COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY src/ src/
+# embedded into KafkaPilot.McpServer as MCP resources
+COPY docs/rules.md docs/kafka-operations.md docs/
 RUN dotnet publish "src/$PROJECT/$PROJECT.csproj" -c Release -o /app \
     && printf 'exec dotnet /app/%s.dll "$@"\n' "$PROJECT" > /app/run.sh
 

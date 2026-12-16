@@ -50,5 +50,5 @@ value turns dead-letter evidence off.
 - Rebalances are counted from application metrics only; there is no broker-side rebalance history.
 - A dead-letter topic is found by its name (the source topic plus `DeadLetterSuffix`); Kafka records no link between the two, so a differently named one is not covered. Without one, growth is listed as a gap, not as zero.
 - Dead-letter growth is counted by record timestamp, so a producer that sets old timestamps shifts it. Exception types are not part of a finding: `analyze_message_failures` reads them from the record headers, for topics on the message allow-list.
-- The retention estimate assumes a steady incoming rate; the real age of the oldest unread record needs message inspection, which is not built yet.
+- The retention estimate assumes a steady incoming rate; the real age of the oldest unread record is not measured. `get_message_metadata` reads one record's timestamp, for topics on the message allow-list.
 - Broker counters are not per partition: they say a leader dropped followers, not which partitions or why.
