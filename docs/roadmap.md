@@ -23,6 +23,18 @@ approval flow with a separate approver key, and the Streamable HTTP transport wi
 authentication, per-key authorization, Host and Origin checks, and per-caller rate limits, and tests against a
 TLS and SASL broker that enforces ACLs (which also made connection and permission failures name their reason).
 
+Broker metrics from the brokers' JMX exporter (throughput, ISR shrinks and expands, under-replicated and under-min-ISR
+partitions, partition sizes), with two more rules, `IsrChurn` and `PartitionSizeSkew`, and broker counters as evidence on
+`UnderReplicatedPartitions`. Cluster reads also keep working when the controller broker stops: `DescribeCluster` waits
+3 seconds for the controller, then falls back to the broker list from metadata.
+
+Lag history keeps recording while a broker is down. Group calls go through a short-lived admin client, and the collector
+falls back to the groups it saw last time when listing fails; a group created during an outage is recorded after it.
+Checked in the lab with one broker stopped for 60 seconds, and covered by an opt-in end-to-end test.
+
+The controller fallback has a regression test (opt-in, in the lab): it pauses the broker the client routes DescribeCluster to and
+fails if the call waits the full request timeout.
+
 ## Next
 
 | Item | Notes |
