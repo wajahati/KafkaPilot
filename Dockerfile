@@ -9,7 +9,7 @@ COPY docs/rules.md docs/kafka-operations.md docs/
 RUN dotnet publish "src/$PROJECT/$PROJECT.csproj" -c Release -o /app \
     && printf 'exec dotnet /app/%s.dll "$@"\n' "$PROJECT" > /app/run.sh
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+FROM mcr.microsoft.com/dotnet/aspnet:11.0
 WORKDIR /app
 COPY --from=build /app .
 USER $APP_UID
