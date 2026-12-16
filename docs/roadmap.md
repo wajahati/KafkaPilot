@@ -59,4 +59,5 @@ fails if the call waits the full request timeout.
 | Remove client workarounds | when Confluent.Kafka ships fixes for the three defects in [ADR 3](adr/0003-avoid-coordinator-admin-calls.md) |
 | Multiple clusters | per-cluster configuration and permissions |
 | More Kafka authentication | Kerberos, OAUTHBEARER/OIDC, AWS MSK IAM: untested today |
+| Retarget .NET 11 | all projects, EF Core, the Npgsql provider, hosting packages, `dotnet-ef` and the Docker base images move together. .NET 10 is the LTS release, so there is no hurry; Dependabot ignores their major updates until then |
 | Extension settings for secured clusters | the Claude Desktop form covers plaintext clusters only; SASL and TLS need JSON configuration |
