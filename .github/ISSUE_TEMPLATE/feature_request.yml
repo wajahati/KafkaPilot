@@ -1,0 +1,31 @@
+name: Feature or rule proposal
+description: A new tool, diagnostic rule, evidence source or integration.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What Kafka problem does this help investigate?
+      description: A real incident is best. What did you check by hand, and what would have saved the time?
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Which measurements prove it?
+      description: For a rule, the evidence it needs and how it separates this cause from similar ones. What would make it wrong?
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour
+      description: Tool name and arguments, or rule name, severity and recommended actions.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and anything this must not do
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contribution
+      options:
+        - label: I can work on this (see CONTRIBUTING.md)

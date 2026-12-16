@@ -1,0 +1,55 @@
+name: Bug or wrong diagnosis
+description: A tool fails, a finding blames the wrong thing, or evidence is missing that should be there.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste credentials, connection strings or message content. Security problems: see SECURITY.md, not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: For a wrong diagnosis, say what the real cause was.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Tool name, arguments and output
+      description: The tool you called and what it returned, including `evidenceGaps` and `missingEvidence`.
+      render: json
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: With the lab (`./scripts/lab-up.sh`, `./scripts/simulate.sh ...`) if you can; otherwise describe your cluster.
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you run KafkaPilot
+      options: [dnx (NuGet), Claude Desktop extension, Docker, From source, HTTP transport, Other]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: KafkaPilot version or commit
+    validations:
+      required: true
+  - type: input
+    id: kafka
+    attributes:
+      label: Kafka version and security protocol
+      description: For example "4.0, KRaft, SASL_SSL with SCRAM-SHA-512".
+  - type: input
+    id: client
+    attributes:
+      label: MCP client
+      description: For example "Claude Code 2.x" or "Claude Desktop".
+  - type: textarea
+    id: logs
+    attributes:
+      label: Server log (stderr)
+      description: Remove anything private.
+      render: text
