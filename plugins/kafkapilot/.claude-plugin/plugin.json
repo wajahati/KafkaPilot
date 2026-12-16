@@ -1,0 +1,47 @@
+{
+  "name": "kafkapilot",
+  "version": "0.1.0",
+  "description": "Investigate Apache Kafka problems with evidence: lag, consumer groups, topics and brokers. Thirteen deterministic diagnostic rules; read-only by default.",
+  "author": {
+    "name": "Wajahat Ahmad",
+    "url": "https://github.com/wajahati"
+  },
+  "homepage": "https://github.com/wajahati/KafkaPilot",
+  "repository": "https://github.com/wajahati/KafkaPilot",
+  "license": "Apache-2.0",
+  "keywords": ["kafka", "mcp", "diagnostics", "consumer-lag", "observability"],
+  "userConfig": {
+    "bootstrap_servers": {
+      "type": "string",
+      "title": "Kafka bootstrap servers",
+      "description": "Comma-separated host:port list, for example broker-1:9092,broker-2:9092. For SASL or TLS, add the MCP server yourself as described in the KafkaPilot README.",
+      "default": "localhost:9092",
+      "required": true
+    },
+    "database_connection_string": {
+      "type": "string",
+      "title": "PostgreSQL connection string (optional)",
+      "description": "Enables lag history and saved reports. Leave empty and they are reported as evidence gaps.",
+      "default": "",
+      "sensitive": true
+    },
+    "prometheus_url": {
+      "type": "string",
+      "title": "Prometheus URL (optional)",
+      "description": "For example http://localhost:9090. Enables application and broker metrics. Leave empty and they are reported as evidence gaps.",
+      "default": ""
+    },
+    "allowed_message_topics": {
+      "type": "string",
+      "title": "Topics whose messages Claude may read (optional)",
+      "description": "Comma-separated topic names; * is a wildcard. Empty means no message can be read.",
+      "default": ""
+    },
+    "nuget_source": {
+      "type": "string",
+      "title": "NuGet feed or folder",
+      "description": "Where dnx finds the KafkaPilot.McpServer package. Change it only to use a folder or private feed.",
+      "default": "https://api.nuget.org/v3/index.json"
+    }
+  }
+}

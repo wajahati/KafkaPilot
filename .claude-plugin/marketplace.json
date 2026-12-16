@@ -1,0 +1,18 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "kafkapilot",
+  "description": "KafkaPilot: investigate Apache Kafka problems with evidence",
+  "owner": {
+    "name": "Wajahat Ahmad",
+    "url": "https://github.com/wajahati"
+  },
+  "plugins": [
+    {
+      "name": "kafkapilot",
+      "description": "Investigate Apache Kafka problems with evidence: lag, consumer groups, topics and brokers. Read-only by default.",
+      "category": "monitoring",
+      "source": "./plugins/kafkapilot",
+      "homepage": "https://github.com/wajahati/KafkaPilot"
+    }
+  ]
+}

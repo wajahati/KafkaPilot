@@ -1,0 +1,12 @@
+{
+  "kafkapilot": {
+    "command": "dnx",
+    "args": ["KafkaPilot.McpServer@0.1.0", "--source", "${user_config.nuget_source}", "--yes"],
+    "env": {
+      "KafkaPilot__Kafka__BootstrapServers": "${user_config.bootstrap_servers}",
+      "KafkaPilot__Database__ConnectionString": "${user_config.database_connection_string}",
+      "KafkaPilot__Prometheus__Url": "${user_config.prometheus_url}",
+      "KafkaPilot__Messages__AllowedTopics": "${user_config.allowed_message_topics}"
+    }
+  }
+}

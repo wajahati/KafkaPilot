@@ -10,6 +10,25 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
 
+  <!-- Packed as an MCP server on NuGet: dnx runs it, as in `dnx KafkaPilot.McpServer@VERSION` plus the yes flag. -->
+  <PropertyGroup>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>kafkapilot-mcp</ToolCommandName>
+    <PackageType>McpServer</PackageType>
+    <PackageId>KafkaPilot.McpServer</PackageId>
+    <Version>0.1.0</Version>
+    <Description>MCP server that lets an AI agent investigate Apache Kafka problems with evidence: deterministic diagnostic rules over lag, consumer groups, topics and brokers. Read-only by default.</Description>
+    <PackageTags>mcp;kafka;diagnostics;ai;stdio</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/wajahati/KafkaPilot</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/wajahati/KafkaPilot</PackageProjectUrl>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include=".mcp/server.json" Pack="true" PackagePath="/.mcp/" />
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />

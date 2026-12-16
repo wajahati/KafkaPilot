@@ -1,0 +1,49 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.wajahati/kafkapilot",
+  "title": "KafkaPilot",
+  "description": "Investigate Apache Kafka problems with evidence: lag, consumer groups, topics, brokers.",
+  "version": "0.1.0",
+  "repository": {
+    "url": "https://github.com/wajahati/KafkaPilot",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "nuget",
+      "registryBaseUrl": "https://api.nuget.org",
+      "identifier": "KafkaPilot.McpServer",
+      "version": "0.1.0",
+      "runtimeHint": "dnx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "KafkaPilot__Kafka__BootstrapServers",
+          "description": "Comma-separated Kafka bootstrap servers, for example broker-1:9092,broker-2:9092.",
+          "isRequired": true,
+          "isSecret": false
+        },
+        {
+          "name": "KafkaPilot__Database__ConnectionString",
+          "description": "PostgreSQL connection string. Enables lag history and saved reports. Leave empty to report them as evidence gaps.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "KafkaPilot__Prometheus__Url",
+          "description": "Prometheus base URL, for example http://localhost:9090. Enables application and broker metrics. Leave empty to report them as evidence gaps.",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "KafkaPilot__Messages__AllowedTopics",
+          "description": "Comma-separated topics whose messages the agent may read, with * wildcards. Empty means no message can be read.",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

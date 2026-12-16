@@ -1,0 +1,38 @@
+name: Release packages
+
+# Builds the NuGet package and the Claude Desktop extensions. On a version tag it also opens a draft GitHub release
+# with them attached; it never publishes to NuGet or any registry. See docs/packaging.md.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # draft release on a tag
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: ./scripts/check-packages.sh
+      - run: |
+          for rid in osx-arm64 osx-x64 linux-x64 win-x64; do ./scripts/pack-mcpb.sh "$rid"; done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: |
+            artifacts/nupkg/*.nupkg
+            artifacts/mcpb/*.mcpb
+      - name: Draft release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: gh release create "$GITHUB_REF_NAME" --draft --generate-notes artifacts/nupkg/*.nupkg artifacts/mcpb/*.mcpb
+        env:
+          GH_TOKEN: ${{ github.token }}

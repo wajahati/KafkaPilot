@@ -1,0 +1,75 @@
+{
+  "manifest_version": "0.3",
+  "name": "kafkapilot",
+  "display_name": "KafkaPilot",
+  "version": "__VERSION__",
+  "description": "Investigate Apache Kafka problems with evidence. Read-only by default.",
+  "long_description": "KafkaPilot lets Claude investigate Apache Kafka problems with evidence. Thirteen deterministic diagnostic rules turn Kafka metadata, stored lag history and application metrics into findings with evidence, missing evidence, recommended actions and verification steps. The model asks questions and explains; it does not calculate or invent metrics. Write operations are off by default. KafkaPilot is an independent project and is not affiliated with or endorsed by the Apache Software Foundation. Apache Kafka is a trademark of the Apache Software Foundation.",
+  "author": {
+    "name": "Wajahat Ahmad",
+    "url": "https://github.com/wajahati"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/wajahati/KafkaPilot.git"
+  },
+  "homepage": "https://github.com/wajahati/KafkaPilot",
+  "documentation": "https://github.com/wajahati/KafkaPilot#readme",
+  "support": "https://github.com/wajahati/KafkaPilot/issues",
+  "license": "Apache-2.0",
+  "keywords": ["kafka", "diagnostics", "consumer-lag", "observability"],
+  "server": {
+    "type": "binary",
+    "entry_point": "server/KafkaPilot.McpServer",
+    "mcp_config": {
+      "command": "${__dirname}/server/KafkaPilot.McpServer",
+      "args": [],
+      "env": {
+        "KafkaPilot__Kafka__BootstrapServers": "${user_config.bootstrap_servers}",
+        "KafkaPilot__Database__ConnectionString": "${user_config.database_connection_string}",
+        "KafkaPilot__Prometheus__Url": "${user_config.prometheus_url}",
+        "KafkaPilot__Messages__AllowedTopics": "${user_config.allowed_message_topics}"
+      },
+      "platform_overrides": {
+        "win32": {
+          "command": "${__dirname}/server/KafkaPilot.McpServer.exe"
+        }
+      }
+    }
+  },
+  "tools_generated": true,
+  "compatibility": {
+    "platforms": ["__PLATFORM__"]
+  },
+  "user_config": {
+    "bootstrap_servers": {
+      "type": "string",
+      "title": "Kafka bootstrap servers",
+      "description": "Comma-separated host:port list, for example broker-1:9092,broker-2:9092. Plaintext only here; for SASL or TLS use the JSON configuration described in the README.",
+      "default": "localhost:9092",
+      "required": true
+    },
+    "database_connection_string": {
+      "type": "string",
+      "title": "PostgreSQL connection string (optional)",
+      "description": "Enables lag history and saved reports. Leave empty and they are reported as evidence gaps.",
+      "default": "",
+      "sensitive": true,
+      "required": false
+    },
+    "prometheus_url": {
+      "type": "string",
+      "title": "Prometheus URL (optional)",
+      "description": "For example http://localhost:9090. Enables application and broker metrics. Leave empty and they are reported as evidence gaps.",
+      "default": "",
+      "required": false
+    },
+    "allowed_message_topics": {
+      "type": "string",
+      "title": "Topics whose messages Claude may read (optional)",
+      "description": "Comma-separated topic names; * is a wildcard. Empty means no message can be read.",
+      "default": "",
+      "required": false
+    }
+  }
+}

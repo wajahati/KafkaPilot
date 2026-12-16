@@ -28,6 +28,20 @@ jobs:
       # The end-to-end test skips unless KAFKAPILOT_E2E=1.
       - run: dotnet test --configuration Release --no-build
 
+  packages:
+    name: Packages start over MCP
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      # NuGet MCP package (run through dnx) and the Claude Desktop extension: each is started and lists its tools.
+      - run: ./scripts/check-packages.sh
+      - run: docker build --build-arg PROJECT=KafkaPilot.McpServer -t kafkapilot-mcp .
+      - run: python3 scripts/mcp-smoke.py -- docker run -i --rm kafkapilot-mcp
+
   end-to-end:
     name: End-to-end (Docker lab)
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
