@@ -43,7 +43,10 @@ reading a diagnosis. It covers only what the rules and tools rely on.
 - One busy partition usually means one hot key, or one slow consumer that owns it. Per-partition ingress tells them
   apart: a hot key receives more traffic; a slow consumer does not.
 
-## Useful broker metrics (not collected yet)
+## Useful broker metrics
+
+KafkaPilot reads the throughput, ISR and under-replicated series below from the brokers' JMX exporter (see [metrics](metrics.md)).
+It does not read `ActiveControllerCount`.
 
 - `kafka.server:type=ReplicaManager,name=UnderReplicatedPartitions`
 - `kafka.server:type=ReplicaManager,name=UnderMinIsrPartitionCount`

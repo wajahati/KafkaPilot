@@ -1,6 +1,6 @@
 # Architecture
 
-Status: first release (milestones 0-7). JMX broker metrics, traces, write operations, HTTP transport, message tools, resources and prompts are planned: see [roadmap](roadmap.md). Decisions are recorded in [adr](adr/README.md).
+Status: first release plus the full MCP surface: JMX broker metrics, message tools, resources, prompts, approved write operations and the HTTP transport are built. Traces, OAuth, multiple clusters and an approver UI are not: see [roadmap](roadmap.md). Decisions are recorded in [adr](adr/README.md).
 
 ## Shape
 
